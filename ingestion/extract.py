@@ -226,9 +226,10 @@ def find_repeated_edge_lines(
             examples.setdefault(form, line)
         counts.update(forms)
     threshold = max(2, math.ceil(min_ratio * len(pages)))
+    ranked = sorted(counts.items(), key=lambda item: (-item[1], item[0]))  # stable across runs
     return [
         {"form": form, "pages": count, "example": examples[form]}
-        for form, count in counts.most_common()
+        for form, count in ranked
         if count >= threshold
     ]
 

@@ -179,5 +179,11 @@ def test_find_repeated_edge_lines():
     assert "Lời mở đầu chỉ có một lần" not in found
 
 
+def test_find_repeated_edge_lines_orders_ties_by_text():
+    pages = [f"CÔNG BÁO/Số {n}\nbody\n{n}" for n in range(10, 20)]
+    forms = [item["form"] for item in find_repeated_edge_lines(pages)]
+    assert forms == sorted(forms)  # same count on every page: ordered by text, not set order
+
+
 def test_find_repeated_edge_lines_needs_two_pages():
     assert find_repeated_edge_lines(["CÔNG BÁO/Số 1\nx"]) == []
