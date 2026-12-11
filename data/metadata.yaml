@@ -1,0 +1,104 @@
+documents:
+- doc_id: 40/2024/TT-NHNN
+  slug: 40-2024-tt-nhnn-vbhn
+  title: Thông tư quy định về hoạt động cung ứng dịch vụ trung gian thanh toán (văn bản hợp nhất)
+  doc_type: thong_tu
+  issuer: Ngân hàng Nhà nước Việt Nam
+  issued_date: '2026-05-26'
+  effective_date: '2026-05-19'
+  status: in_force
+  consolidated: true
+  consolidates:
+  - 40/2024/TT-NHNN
+  - 41/2025/TT-NHNN
+  - 22/2026/TT-NHNN
+  amended_by: []
+  source_url: https://datafiles.chinhphu.vn/cpp/files/vbpq/2026/7/76-vbhn-nhnn.signed.pdf
+  local_path: data/raw/40-2024-tt-nhnn-vbhn.pdf
+  sha256: ''
+  retrieved_at: ''
+  notes: 'Consolidated text 76/VBHN-NHNN, authenticated 2026-05-26. Merges 40/2024/TT-NHNN with 41/2025/TT-NHNN (effective 2025-11-05; biometric check before opening an e-wallet from 2026-01-01) and 22/2026/TT-NHNN (issued and effective 2026-05-19). issued_date is the VBHN date; effective_date is the effective date of the latest amendment it includes. Also published in Công báo số 388 (2026). Pages: https://vanban.chinhphu.vn/?pageid=27160&docid=218681 and https://congbao.chinhphu.vn/van-ban/van-ban-hop-nhat-so-76-vbhn-nhnn-469885.htm'
+- doc_id: 41/2025/TT-NHNN
+  slug: 41-2025-tt-nhnn
+  title: Thông tư sửa đổi, bổ sung một số điều của Thông tư số 40/2024/TT-NHNN quy định về hoạt động cung ứng dịch vụ trung gian thanh toán
+  doc_type: thong_tu
+  issuer: Ngân hàng Nhà nước Việt Nam
+  issued_date: '2025-11-05'
+  effective_date: '2025-11-05'
+  status: in_force
+  consolidated: false
+  consolidates: []
+  amended_by: []
+  source_url: https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2025/11/46540/59662-1-20251581-158241-2025-tt-nhnn.pdf
+  local_path: data/raw/41-2025-tt-nhnn.pdf
+  sha256: ''
+  retrieved_at: ''
+  notes: 'Amends 40/2024/TT-NHNN. The biometric check before opening an e-wallet applies from 2026-01-01. Công báo số 1581 + 1582 (2025). Pages: https://congbao.chinhphu.vn/van-ban/thong-tu-so-41-2025-tt-nhnn-46540/59662.htm and https://vanban.chinhphu.vn/?pageid=27160&docid=215823 (the datafiles copy there is an image scan).'
+- doc_id: 52/2024/NĐ-CP
+  slug: 52-2024-nd-cp
+  title: Nghị định quy định về thanh toán không dùng tiền mặt
+  doc_type: nghi_dinh
+  issuer: Chính phủ
+  issued_date: '2024-05-15'
+  effective_date: '2024-07-01'
+  status: in_force
+  consolidated: false
+  consolidates: []
+  amended_by: []
+  source_url: https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2024/5/41938/50259-1-2024679-68052-2024-nd-cp.pdf
+  local_path: data/raw/52-2024-nd-cp.pdf
+  sha256: ''
+  retrieved_at: ''
+  notes: 'Công báo số 679 + 680 (2024). Pages: https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-52-2024-nd-cp-41938.htm and https://vanban.chinhphu.vn/?pageid=27160&docid=210262 (the datafiles copy there is an image scan).'
+- doc_id: 50/2024/TT-NHNN
+  slug: 50-2024-tt-nhnn-vbhn
+  title: Thông tư quy định về an toàn, bảo mật cho việc cung cấp dịch vụ trực tuyến trong ngành Ngân hàng (văn bản hợp nhất)
+  doc_type: thong_tu
+  issuer: Ngân hàng Nhà nước Việt Nam
+  issued_date: '2026-01-20'
+  effective_date: '2026-03-01'
+  status: in_force
+  consolidated: true
+  consolidates:
+  - 50/2024/TT-NHNN
+  - 77/2025/TT-NHNN
+  amended_by: []
+  source_url: https://congbaocdn.chinhphu.vn/180507251028987904/2026/4/10/469216-1775814957_v1_1775815851_signed.pdf
+  local_path: data/raw/50-2024-tt-nhnn-vbhn.pdf
+  sha256: ''
+  retrieved_at: ''
+  notes: 'Consolidated text 25/VBHN-NHNN, authenticated 2026-01-20. Merges 50/2024/TT-NHNN (issued 2024-10-31, effective 2025-01-01) with 77/2025/TT-NHNN (issued 2025-12-31, effective 2026-03-01). issued_date is the VBHN date; effective_date is the effective date of the latest amendment it includes. Công báo số 206 (2026). Pages: https://congbao.chinhphu.vn/van-ban/van-ban-hop-nhat-so-25-vbhn-nhnn-469216.htm and https://vanban.chinhphu.vn/?pageid=27160&docid=217399 (the datafiles copy there is an image scan).'
+- doc_id: 91/2025/QH15
+  slug: 91-2025-qh15
+  title: Luật Bảo vệ dữ liệu cá nhân
+  doc_type: luat
+  issuer: Quốc hội
+  issued_date: '2025-06-26'
+  effective_date: '2026-01-01'
+  status: in_force
+  consolidated: false
+  consolidates: []
+  amended_by: []
+  source_url: https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2025/6/45578/57730-1-2025971-97291-2025-qh15.pdf
+  local_path: data/raw/91-2025-qh15.pdf
+  sha256: ''
+  retrieved_at: ''
+  notes: 'Passed by the National Assembly on 2025-06-26 (issued_date). Công báo số 971 + 972 (2025). Pages: https://congbao.chinhphu.vn/van-ban/luat-so-91-2025-qh15-45578.htm and https://vanban.chinhphu.vn/?pageid=27160&docid=214590 (the datafiles copy there is an image scan).'
+- doc_id: 40/2024/TT-NHNN
+  slug: 40-2024-tt-nhnn-goc
+  title: Thông tư quy định về hoạt động cung ứng dịch vụ trung gian thanh toán (bản gốc năm 2024)
+  doc_type: thong_tu
+  issuer: Ngân hàng Nhà nước Việt Nam
+  issued_date: '2024-07-17'
+  effective_date: '2024-07-17'
+  status: amended
+  consolidated: false
+  consolidates: []
+  amended_by:
+  - 41/2025/TT-NHNN
+  - 22/2026/TT-NHNN
+  source_url: https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2024/7/42371/51059-1-2024885-88640-2024-tt-nhnn.pdf
+  local_path: data/raw/40-2024-tt-nhnn-goc.pdf
+  sha256: ''
+  retrieved_at: ''
+  notes: 'Original 2024 text, kept for before/after questions; the current text is 40-2024-tt-nhnn-vbhn. Dates as listed by Công báo, to be checked against the text. Công báo số 885 + 886 (2024). Page: https://congbao.chinhphu.vn/van-ban/thong-tu-so-40-2024-tt-nhnn-42371.htm (no copy on vanban.chinhphu.vn).'
