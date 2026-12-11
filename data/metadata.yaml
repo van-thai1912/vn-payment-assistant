@@ -44,12 +44,29 @@ documents:
   status: in_force
   consolidated: false
   consolidates: []
-  amended_by: []
+  amended_by:
+  - 436/2026/NĐ-CP
   source_url: https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2024/5/41938/50259-1-2024679-68052-2024-nd-cp.pdf
   local_path: data/raw/52-2024-nd-cp.pdf
   sha256: 8f4053aede52539ee0c12a2feaf5fc7944ac7dfe17e473a4b22117c6c139d13a
   retrieved_at: '2026-12-11T19:59:43+07:00'
-  notes: 'Replaces Nghị định 101/2012/NĐ-CP and 80/2016/NĐ-CP, and repeals Điều 3 of Nghị định 16/2019/NĐ-CP. Công báo số 679 + 680 ngày 31-5-2024. Pages: https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-52-2024-nd-cp-41938.htm and https://vanban.chinhphu.vn/?pageid=27160&docid=210262 (the datafiles copy there is an image scan).'
+  notes: 'Replaces Nghị định 101/2012/NĐ-CP and 80/2016/NĐ-CP, and repeals Điều 3 of Nghị định 16/2019/NĐ-CP. Amended by Nghị định 436/2026/NĐ-CP (issued 2026-12-05, effective 2027-03-01), which adds Điều 27a (revoking one or more licensed intermediary payment services) and amends khoản 1 and 2 of Điều 12 (closing payment accounts), among other changes; until 2027-03-01 this text applies unchanged. Công báo số 679 + 680 ngày 31-5-2024. Pages: https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-52-2024-nd-cp-41938.htm and https://vanban.chinhphu.vn/?pageid=27160&docid=210262 (the datafiles copy there is an image scan).'
+- doc_id: 436/2026/NĐ-CP
+  slug: 436-2026-nd-cp
+  title: Nghị định sửa đổi, bổ sung một số điều của Nghị định số 52/2024/NĐ-CP ngày 15 tháng 5 năm 2024 của Chính phủ quy định về thanh toán không dùng tiền mặt
+  doc_type: nghi_dinh
+  issuer: Chính phủ
+  issued_date: '2026-12-05'
+  effective_date: '2027-03-01'
+  status: not_yet_effective
+  consolidated: false
+  consolidates: []
+  amended_by: []
+  source_url: ''
+  local_path: data/raw/436-2026-nd-cp.pdf
+  sha256: ''
+  retrieved_at: ''
+  notes: 'Amends 52/2024/NĐ-CP: Điều 16 adds Điều 27a (revoking one or more licensed intermediary payment services); Điều 5 amends khoản 1 and 2 of Điều 12 (closing payment accounts). Signed by Nguyễn Văn Thắng (Phó Thủ tướng). Dates checked on the scanned pages: ''Hà Nội, ngày 05 tháng 12 năm 2026'' (page 1) and Điều 19 khoản 1, effective from 01/3/2027 (page 20). source_url is empty on purpose: as of 2026-12-11 the only official file is an image scan without a text layer (47 pages, 18.4 MB) at https://datafiles.chinhphu.vn/cpp/files/vbpq/2026/12/436_2026_ndcp_05122026-signed.signed.pdf and Công báo has not published it yet (latest 2026 decree there: 429). Set source_url to the Công báo text PDF once it appears. Page: https://vanban.chinhphu.vn/?pageid=27160&docid=220546 (the portal writes the number with a Cyrillic Р, ''436/2026/NĐ-CР''; the document itself uses a Latin P).'
 - doc_id: 50/2024/TT-NHNN
   slug: 50-2024-tt-nhnn-vbhn
   title: Thông tư quy định về an toàn, bảo mật cho việc cung cấp dịch vụ trực tuyến trong ngành Ngân hàng (văn bản hợp nhất)
