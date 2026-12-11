@@ -63,7 +63,7 @@ from retrieval.runtime import (
     now_vn,
     package_versions,
 )
-from retrieval.text_norm import nfc
+from retrieval.text_norm import has_diacritics, nfc
 
 TESTSET_PATH = ROOT / "eval" / "testset" / "questions.jsonl"
 REPORTS_DIR = ROOT / "eval" / "reports"
@@ -75,8 +75,13 @@ QUESTION_TYPES = (
     "out_of_scope",
     "false_premise",
     "no_diacritics",
+    "partial",
 )
 QUESTION_FIELDS = ("id", "question", "type", "mode", "gold", "gold_answer", "verified", "source")
+# Optional: question_accented (required for no_diacritics: the same question with diacritics, the
+# upper bound of a diacritics-restoring step), needs_attention and attention_note (review flags),
+# and "evidence" on a gold item (a phrase copied from the unit's text, where the answer is).
+SOURCES = ("seed", "drafted")
 STAGES = ("embed", "dense", "bm25", "fusion", "rerank", "total")
 WARMUP_TEXT = "khởi động mô hình"
 
@@ -128,12 +133,28 @@ def validate_question(q: Any) -> list[str]:
         errors.append(f"{label}: empty question")
     if not isinstance(q["verified"], bool):
         errors.append(f"{label}: verified must be true or false")
+    if q["source"] not in SOURCES:
+        errors.append(f"{label}: source {q['source']!r} not in {SOURCES}")
+    if not isinstance(q["gold_answer"], str) or not q["gold_answer"].strip():
+        errors.append(f"{label}: empty gold_answer")
+    errors += _accent_errors(q, label)
+    needs = q.get("needs_attention", False)
+    if not isinstance(needs, bool):
+        errors.append(f"{label}: needs_attention must be true or false")
+    note = q.get("attention_note")
+    if note is not None and not isinstance(note, str):
+        errors.append(f"{label}: attention_note must be text")
+    if needs is True and not (isinstance(note, str) and note.strip()):
+        errors.append(f"{label}: needs_attention needs an attention_note")
     if not isinstance(q["gold"], list):
         return [*errors, f"{label}: gold must be a list"]
     for item in q["gold"]:
         if not isinstance(item, dict) or not isinstance(item.get("slug"), str):
             errors.append(f"{label}: gold item without a slug: {item!r}")
             continue
+        evidence = item.get("evidence")
+        if evidence is not None and not (isinstance(evidence, str) and evidence.strip()):
+            errors.append(f"{label}: evidence must be a non-empty string: {item!r}")
         form = gold_form(item)
         if form == "article" and not isinstance(item.get("article"), str):
             errors.append(f"{label}: article gold needs 'article' as a string: {item!r}")
@@ -147,6 +168,18 @@ def validate_question(q: Any) -> list[str]:
         errors.append(f"{label}: an out_of_scope question has no gold")
     if q["type"] != "out_of_scope" and not q["gold"]:
         errors.append(f"{label}: needs at least one gold item")
+    return errors
+
+
+def _accent_errors(q: dict[str, Any], label: str) -> list[str]:
+    accented = q.get("question_accented")
+    if q["type"] != "no_diacritics":
+        return [] if accented is None else [f"{label}: only no_diacritics has question_accented"]
+    errors = []
+    if isinstance(q["question"], str) and has_diacritics(q["question"]):
+        errors.append(f"{label}: a no_diacritics question must be typed without diacritics")
+    if not (isinstance(accented, str) and accented.strip() and has_diacritics(accented)):
+        errors.append(f"{label}: no_diacritics needs question_accented, with diacritics")
     return errors
 
 
