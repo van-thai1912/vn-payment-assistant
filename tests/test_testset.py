@@ -1,9 +1,11 @@
 import json
+from collections import Counter
 
 import pytest
 
 from eval.metrics import matches
 from eval.retrieval import QUESTION_TYPES, TESTSET_PATH, load_questions, validate_question
+from eval.review import coverage
 from ingestion.build_index import CHUNKS_PATH
 
 FIXED_PATH = CHUNKS_PATH.with_name("chunks_fixed.jsonl")
@@ -87,3 +89,42 @@ def test_every_gold_item_matches_a_chunk(path):
     for question in load_questions(TESTSET_PATH):
         for item in question["gold"]:
             assert any(matches(c, item) for c in chunks), (question["id"], item)
+
+
+# --- test set v1 ------------------------------------------------------------------------------
+
+
+def test_test_set_v1_composition_and_coverage():
+    questions = load_questions(TESTSET_PATH)
+    assert len(questions) == 50
+    assert Counter(q["type"] for q in questions) == {
+        "lookup": 12,
+        "multi_hop": 8,
+        "temporal": 8,
+        "false_premise": 5,
+        "no_diacritics": 5,
+        "partial": 4,
+        "out_of_scope": 8,
+    }
+    assert sum(q["source"] == "seed" for q in questions) == 12
+    cov = coverage(questions)
+    for slug in ("40-2024-tt-nhnn-vbhn", "52-2024-nd-cp", "50-2024-tt-nhnn-vbhn", "91-2025-qh15"):
+        assert cov["by_doc"][slug] >= 5, slug
+    assert cov["appendix_questions"] >= 3 and cov["note_questions"] >= 3
+    for q in questions:
+        if q["mode"] == "all":  # before/after questions cite the original and the VBHN
+            assert {g["slug"] for g in q["gold"]} >= {"40-2024-tt-nhnn-goc", "40-2024-tt-nhnn-vbhn"}
+        assert all(g.get("evidence") for g in q["gold"]), q["id"]
+
+
+def test_every_evidence_phrase_is_in_a_matching_chunk():
+    if not CHUNKS_PATH.exists():
+        pytest.skip("chunks.jsonl is not built")
+    with CHUNKS_PATH.open(encoding="utf-8") as fh:
+        chunks = [json.loads(line) for line in fh]
+    flat = {c["chunk_id"]: " ".join(c["text"].split()) for c in chunks}
+    for question in load_questions(TESTSET_PATH):
+        for item in question["gold"]:
+            phrase = " ".join(item["evidence"].split())
+            found = [c for c in chunks if matches(c, item) and phrase in flat[c["chunk_id"]]]
+            assert found, (question["id"], item)
