@@ -1,0 +1,401 @@
+from ingestion.chunking import (
+    ARTICLE_MAX,
+    CLAUSE_MAX,
+    LEAD_IN_MAX,
+    PART_TARGET,
+    build_chunks,
+    check_chunks,
+)
+from ingestion.legal_parser import parse_document
+
+TITLE = "Thông tư thử"
+LABEL = f"1/2024/TT-NHNN – {TITLE}"
+
+
+def meta(**changes):
+    doc = {
+        "doc_id": "1/2024/TT-NHNN",
+        "slug": "t",
+        "title": TITLE,
+        "doc_type": "thong_tu",
+        "issuer": "Ngân hàng Nhà nước Việt Nam",
+        "issued_date": "2024-07-17",
+        "effective_date": "2024-07-17",
+        "status": "in_force",
+        "consolidated": False,
+        "consolidates": [],
+        "amended_by": [],
+    }
+    doc.update(changes)
+    return doc
+
+
+def page(number, *blocks, footnotes=()):
+    text = f"<<<PAGE {number}>>>\n" + "\n\n".join(blocks)
+    if footnotes:
+        text += "\n\n<<<FOOTNOTES>>>\n" + "\n\n".join(footnotes)
+    return text + "\n"
+
+
+def chunks_for(*pages, **changes):
+    doc = meta(**changes)
+    parsed = parse_document("".join(pages), doc)
+    return {c["chunk_id"]: c for c in build_chunks({doc["slug"]: parsed}, [doc])}
+
+
+def sentence(n, start="Nội dung"):
+    """About n characters of text that ends with a full stop."""
+    text = start
+    while len(text) < n - 1:
+        text += " quy định"
+    return text + "."
+
+
+def content_lines(chunk):
+    return chunk["text"].split("\n")[1:]
+
+
+AMENDED = (
+    "được sửa đổi theo quy định tại khoản {k} Điều 10 của Thông tư số 41/2025/TT-NHNN,"
+    " có hiệu lực kể từ ngày 05/11/2025."
+)
+
+
+# --- one chunk per article --------------------------------------------------------------------
+
+
+def test_short_article_is_one_chunk_with_a_breadcrumb():
+    chunks = chunks_for(
+        page(
+            1,
+            "Chương I",
+            "QUY ĐỊNH CHUNG",
+            "Mục 1",
+            "DỊCH VỤ VÍ ĐIỆN TỬ",
+            "Điều 1. Phạm vi điều chỉnh",
+            "Thông tư này quy định về ví điện tử./.",
+        )
+    )
+    (chunk,) = chunks.values()
+    assert chunk["chunk_id"] == "t#d1" and chunk["kind"] == "article"
+    assert chunk["text"].split("\n") == [
+        f"{LABEL} > Chương I. QUY ĐỊNH CHUNG > Mục 1. DỊCH VỤ VÍ ĐIỆN TỬ > Điều 1. Phạm vi điều"
+        " chỉnh",
+        "Thông tư này quy định về ví điện tử./.",
+    ]
+    assert (chunk["chapter"], chunk["section"], chunk["article"]) == ("I", "1", "1")
+    assert chunk["article_title"] == "Phạm vi điều chỉnh"
+    assert (chunk["clause"], chunk["part"], chunk["appendix"]) == (None, None, None)
+    assert chunk["char_count"] == len(chunk["text"])
+    assert chunk["effective_from"] == "2024-07-17" and chunk["amendments"] == []
+    assert (chunk["page_start"], chunk["page_end"]) == (1, 1)
+    assert chunk["doc_id"] == "1/2024/TT-NHNN" and chunk["doc_status"] == "in_force"
+
+
+def test_breadcrumb_without_chapter_or_section():
+    chunks = chunks_for(page(1, "Điều 1. Sửa đổi Điều 8", "1. Bãi bỏ điểm c khoản 7./."))
+    assert chunks["t#d1"]["text"].split("\n")[0] == f"{LABEL} > Điều 1. Sửa đổi Điều 8"
+
+
+# --- split by khoản, điểm and paragraphs ------------------------------------------------------
+
+
+def test_long_article_becomes_one_chunk_per_clause_with_the_intro_repeated():
+    intro = "Trong Thông tư này, các từ ngữ sau đây được hiểu như sau:"
+    clauses = [sentence(500, f"{n}. Khái niệm") for n in ("1", "1a", "2", "3")]
+    chunks = chunks_for(page(1, "Điều 1. Giải thích từ ngữ", intro, *clauses, "Điều 2. Hết./."))
+    assert sum(len(c) for c in clauses) > ARTICLE_MAX
+    ids = [i for i in chunks if i.startswith("t#d1")]
+    assert ids == ["t#d1-k1", "t#d1-k1a", "t#d1-k2", "t#d1-k3"]
+    for chunk_id, clause in zip(ids, clauses, strict=True):
+        chunk = chunks[chunk_id]
+        assert chunk["kind"] == "clause" and chunk["part"] is None
+        assert content_lines(chunk) == [intro, clause]
+    assert chunks["t#d1-k1a"]["clause"] == "1a"
+    assert chunks["t#d2"]["kind"] == "article"
+
+
+def test_long_clause_is_split_between_points_with_its_lead_in_repeated():
+    points = [sentence(450, f"{letter}) Biện pháp") for letter in "abcdđeg"]
+    chunks = chunks_for(
+        page(1, "Điều 1. Trách nhiệm", "1. Tổ chức phải báo cáo định kỳ.", "2. Tổ chức phải:"),
+        page(2, *points, "Điều 2. Hết./."),
+    )
+    assert sum(len(p) for p in points) > CLAUSE_MAX
+    parts = [c for i, c in chunks.items() if i.startswith("t#d1-k2-p")]
+    assert [c["part"] for c in parts] == list(range(1, len(parts) + 1)) and len(parts) >= 3
+    seen = []
+    for k, chunk in enumerate(parts, start=1):
+        lines = content_lines(chunk)
+        assert lines[0] == "2. Tổ chức phải:"  # the short lead-in is repeated
+        assert all(line in points for line in lines[1:])  # whole điểm only
+        assert len("\n".join(lines[1:])) <= PART_TARGET
+        assert chunk["kind"] == "clause" and chunk["clause"] == "2"
+        # The lead-in (page 1) counts only where it first appears.
+        assert (chunk["page_start"], chunk["page_end"]) == ((1 if k == 1 else 2), 2)
+        seen += lines[1:]
+    assert seen == points
+    assert content_lines(chunks["t#d1-k1"]) == ["1. Tổ chức phải báo cáo định kỳ."]
+
+
+def test_long_quoted_article_without_clauses_is_split_between_paragraphs():
+    quoted = ["“Điều 41. Trách nhiệm phối hợp"] + [
+        sentence(400, f"{n}. Trường hợp") for n in range(1, 9)
+    ]
+    quoted[-1] = quoted[-1] + "”"
+    chunks = chunks_for(page(1, "Điều 1. Sửa đổi, bổ sung Điều 41", *quoted, "Điều 2. Hết./."))
+    parts = [c for i, c in chunks.items() if i.startswith("t#d1-p")]
+    assert len(parts) >= 3 and all(c["kind"] == "article" for c in parts)
+    assert [line for c in parts for line in content_lines(c)] == quoted
+    assert all(c["char_count"] <= PART_TARGET + 400 for c in parts)
+
+
+def test_long_lead_in_appears_only_in_the_first_part():
+    lead = sentence(LEAD_IN_MAX + 50, "2. Tổ chức phải thực hiện các nội dung sau đây và") + ":"
+    points = [sentence(600, f"{letter}) Biện pháp") for letter in "abcde"]
+    chunks = chunks_for(page(1, "Điều 1. Trách nhiệm", "1. Một.", lead, *points, "Điều 2. Hết./."))
+    parts = [c for i, c in chunks.items() if i.startswith("t#d1-k2-p")]
+    assert content_lines(parts[0])[0] == lead
+    assert all(lead not in content_lines(c) for c in parts[1:])
+
+
+# --- amendments, repealed units, effective dates ----------------------------------------------
+
+
+def amended_doc_pages():
+    return page(
+        1,
+        "Điều 1. Hạn mức giao dịch[^3]",
+        "1.[^1] Tổng hạn mức tối đa là 100 triệu đồng.",
+        "2.[^2] (được bãi bỏ)",
+        "3. Tổ chức kiểm tra hạn mức.",
+        "Điều 2. Tổ chức thực hiện",
+        "Thông tư này có hiệu lực./.",
+        footnotes=[
+            "[^3] Điều này được sửa đổi theo quy định tại Điều 1 của Thông tư số 22/2026/TT-NHNN,"
+            " có hiệu lực kể từ ngày 19/5/2026.",
+            "[^1] Khoản này " + AMENDED.format(k=1),
+            "[^2] Khoản này được bãi bỏ theo quy định tại khoản 2 Điều 10 của Thông tư số"
+            " 41/2025/TT-NHNN, có hiệu lực kể từ ngày 05/11/2025.",
+        ],
+    )
+
+
+def test_amendment_notes_and_repealed_text():
+    chunk = chunks_for(amended_doc_pages())["t#d1"]
+    assert content_lines(chunk) == [
+        "1. Tổng hạn mức tối đa là 100 triệu đồng.",
+        "2. (được bãi bỏ theo Thông tư 41/2025/TT-NHNN, từ 05/11/2025)",
+        "3. Tổ chức kiểm tra hạn mức.",
+        "Ghi chú: Khoản 1 được sửa đổi theo khoản 1 Điều 10 Thông tư 41/2025/TT-NHNN, hiệu lực"
+        " từ 05/11/2025.",
+        "Ghi chú: Khoản 2 được bãi bỏ theo khoản 2 Điều 10 Thông tư 41/2025/TT-NHNN, hiệu lực"
+        " từ 05/11/2025.",
+        "Ghi chú: Điều 1 được sửa đổi theo Điều 1 Thông tư 22/2026/TT-NHNN, hiệu lực từ"
+        " 19/05/2026.",
+    ]
+    assert [a["footnote"] for a in chunk["amendments"]] == [1, 2, 3]
+    assert chunk["amendments"][1] == {
+        "footnote": 2,
+        "action": "bãi bỏ",
+        "scope": "Khoản",
+        "source_doc": "41/2025/TT-NHNN",
+        "source_provision": "khoản 2 Điều 10",
+        "effective_date": "2025-11-05",
+        "raw": "Khoản này được bãi bỏ theo quy định tại khoản 2 Điều 10 của Thông tư số"
+        " 41/2025/TT-NHNN, có hiệu lực kể từ ngày 05/11/2025.",
+    }
+    assert chunk["effective_from"] == "2026-05-19"  # the latest amendment
+    assert chunk["repealed"] is False
+
+
+def test_article_footnotes_apply_to_every_clause_chunk():
+    clauses = [sentence(700, f"{n}. Nội dung khoản") for n in (1, 2, 3)]
+    chunks = chunks_for(
+        page(
+            1,
+            "Điều 1. Trách nhiệm phối hợp[^4]",
+            *clauses,
+            "Điều 2. Hết./.",
+            footnotes=["[^4] Điều này " + AMENDED.format(k=4)],
+        )
+    )
+    for n in (1, 2, 3):
+        chunk = chunks[f"t#d1-k{n}"]
+        assert chunk["text"].endswith(
+            "Ghi chú: Điều 1 được sửa đổi theo khoản 4 Điều 10 Thông tư 41/2025/TT-NHNN, hiệu lực"
+            " từ 05/11/2025."
+        )
+        assert chunk["effective_from"] == "2025-11-05"
+
+
+def test_effective_from_rules():
+    vbhn = {
+        "consolidated": True,
+        "base_effective_date": "2024-07-17",
+        "effective_date": "2026-05-19",
+    }
+    undated = page(
+        1,
+        "Điều 1. A",
+        "1.[^1] Nội dung sửa đổi.",
+        "Điều 2. B",
+        "Nội dung gốc./.",
+        footnotes=["[^1] Khoản này được sửa đổi theo quy định tại Điều 3 của Thông tư số"
+                   " 77/2025/TT-NHNN."],
+    )  # fmt: skip
+    chunks = chunks_for(undated, **vbhn)
+    assert chunks["t#d1"]["effective_from"] == "2026-05-19"  # amended, no date: the document's
+    assert chunks["t#d2"]["effective_from"] == "2024-07-17"  # unamended consolidated: the base
+    plain = chunks_for(undated, effective_date="2025-01-01")
+    assert plain["t#d2"]["effective_from"] == "2025-01-01"
+
+
+def test_repealed_clause_chunk_is_flagged():
+    clauses = [sentence(900, "1. Nội dung"), "2.[^1] (được bãi bỏ)", sentence(900, "3. Nội dung")]
+    chunks = chunks_for(
+        page(
+            1,
+            "Điều 1. A",
+            *clauses,
+            "Điều 2. Hết./.",
+            footnotes=[
+                "[^1] Khoản này được bãi bỏ theo quy định tại Điều 8 của Thông tư số"
+                " 41/2025/TT-NHNN, có hiệu lực kể từ ngày 05/11/2025."
+            ],
+        )  # fmt: skip
+    )
+    assert chunks["t#d1-k2"]["repealed"] is True
+    assert content_lines(chunks["t#d1-k2"])[0] == (
+        "2. (được bãi bỏ theo Thông tư 41/2025/TT-NHNN, từ 05/11/2025)"
+    )
+    assert chunks["t#d1-k1"]["repealed"] is False
+
+
+# --- appendices and notes ---------------------------------------------------------------------
+
+
+def test_kept_appendix_is_split_at_line_boundaries():
+    rows = [f"Giao dịch loại {n} có giá trị trên {n} triệu đồng mỗi ngày" for n in range(60)]
+    chunks = chunks_for(
+        page(1, "Điều 1. Phạm vi", "Thông tư này có hiệu lực./.", "KT. THỐNG ĐỐC"),
+        page(
+            2,
+            "PHỤ LỤC 03[^9]\nPHÂN LOẠI GIAO DỊCH THANH TOÁN TRỰC TUYẾN",
+            "\n".join(rows[:30]),
+            footnotes=[
+                "[^9] Phụ lục này được thay thế theo quy định tại Điều 10 của Thông tư số"
+                " 77/2025/TT-NHNN."
+            ],
+        ),  # fmt: skip
+        page(3, "\n".join(rows[30:])),
+    )
+    parts = [c for i, c in chunks.items() if i.startswith("t#pl03-p")]
+    assert len(parts) >= 2 and [c["part"] for c in parts] == list(range(1, len(parts) + 1))
+    first = parts[0]
+    assert first["text"].split("\n")[0] == (
+        f"{LABEL} > Phụ lục 03. PHÂN LOẠI GIAO DỊCH THANH TOÁN TRỰC TUYẾN"
+    )
+    assert first["kind"] == "appendix" and first["appendix"] == "03"
+    note = "Ghi chú: Phụ lục 03 được thay thế theo Điều 10 Thông tư 77/2025/TT-NHNN."
+    assert all(c["text"].endswith(note) for c in parts)
+    body = [line for c in parts for line in content_lines(c) if not line.startswith("Ghi chú")]
+    assert body == rows
+    assert (first["page_start"], parts[-1]["page_end"]) == (2, 3)
+
+
+def test_footnotes_without_action_become_note_chunks():
+    chunks = chunks_for(
+        page(
+            1,
+            "THÔNG TƯ[^1]",
+            "Chương I",
+            "ĐIỀU KHOẢN THI HÀNH[^7],[^8]",
+            "Điều 1. Hiệu lực thi hành",
+            "1.[^2] Thông tư này có hiệu lực./.",
+            footnotes=[
+                "[^1] Thông tư số 41/2025/TT-NHNN có căn cứ ban hành như sau:",
+                "[^7] Điều 26 và Điều 27 của Thông tư số 41/2025/TT-NHNN, có hiệu lực kể từ ngày"
+                " 05/11/2025 quy định như sau:",
+                "“Điều 27. Điều khoản thi hành\n1. Thông tư này có hiệu lực từ ngày 05 tháng 11"
+                " năm 2025./.”",
+                "[^8] Điều 5 của Thông tư số 22/2026/TT-NHNN quy định như sau:",
+                "[^2] Khoản này " + AMENDED.format(k=1),
+            ],
+        )
+    )
+    note = chunks["t#fn7"]
+    assert note["kind"] == "note" and note["chapter"] == "I"
+    assert note["text"].split("\n") == [
+        f"{LABEL} > Chương I. ĐIỀU KHOẢN THI HÀNH > Ghi chú [7]",
+        "Điều 26 và Điều 27 của Thông tư số 41/2025/TT-NHNN, có hiệu lực kể từ ngày 05/11/2025"
+        " quy định như sau:",
+        "“Điều 27. Điều khoản thi hành",
+        "1. Thông tư này có hiệu lực từ ngày 05 tháng 11 năm 2025./.”",
+    ]
+    assert note["effective_from"] == "2025-11-05" and note["amendments"] == []
+    assert chunks["t#fn8"]["effective_from"] is None
+    assert "t#fn1" not in chunks  # preamble footnote
+    assert "t#fn2" not in chunks  # an amendment: a note line in the article chunk instead
+
+
+def test_pending_amendment_note_comes_from_metadata():
+    amending = meta(
+        doc_id="436/2026/NĐ-CP",
+        slug="436-2026-nd-cp",
+        title="Nghị định sửa đổi, bổ sung một số điều của Nghị định số 52/2024/NĐ-CP",
+        doc_type="nghi_dinh",
+        issued_date="2026-12-05",
+        effective_date="2027-03-01",
+        status="not_yet_effective",
+    )
+    doc = meta(amended_by=["436/2026/NĐ-CP", "99/2099/TT-NHNN"])
+    parsed = parse_document(page(1, "Điều 1. A", "Nội dung./."), doc)
+    chunks = {c["chunk_id"]: c for c in build_chunks({"t": parsed}, [doc, amending])}
+    note = chunks["t#amended-by-436-2026-nd-cp"]
+    assert note["text"].split("\n") == [
+        f"{LABEL} > Được sửa đổi, bổ sung bởi 436/2026/NĐ-CP",
+        "Văn bản sửa đổi, bổ sung: 436/2026/NĐ-CP – Nghị định sửa đổi, bổ sung một số điều của"
+        " Nghị định số 52/2024/NĐ-CP.",
+        "Ngày ban hành: 05/12/2026. Ngày có hiệu lực: 01/03/2027. Tình trạng: chưa có hiệu lực.",
+        "Toàn văn chưa có trong kho dữ liệu.",
+    ]
+    assert note["kind"] == "note" and note["effective_from"] == "2027-03-01"
+    assert note["page_start"] is None
+    assert len(chunks) == 2  # 99/2099 is not in the metadata: no note
+    assert "Ghi chú" not in chunks["t#d1"]["text"]
+    # Once the amending text is in the corpus, the note goes away.
+    other = parse_document(page(1, "Điều 1. B", "Nội dung./."), amending)
+    both = build_chunks({"t": parsed, "436-2026-nd-cp": other}, [doc, amending])
+    assert not any("amended-by" in c["chunk_id"] for c in both)
+
+
+# --- checks -----------------------------------------------------------------------------------
+
+
+def _chunk(chunk_id, text, kind="article", title="A"):
+    return {
+        "chunk_id": chunk_id,
+        "text": text,
+        "char_count": len(text),
+        "kind": kind,
+        "article_title": title,
+    }
+
+
+def test_check_chunks_flags_leftovers_empty_long_and_duplicate_chunks():
+    checks = check_chunks(
+        [
+            _chunk("a#d1", "crumb\nví điện tử[^2]"),
+            _chunk("a#d2", "crumb\nCÔNG BÁO/Số 1/Ngày 1-1-2024"),
+            _chunk("a#d3", "crumb > Điều 3. Bãi bỏ khoản 4 Điều 24"),
+            _chunk("a#pl01-p1", "crumb", kind="appendix", title=None),
+            _chunk("a#d4", "crumb\n" + "x" * 3001),
+            _chunk("a#d4", "crumb\n<<<PAGE 2>>>"),
+        ]
+    )
+    assert [x["chunk_id"] for x in checks["leftovers"]] == ["a#d1", "a#d2", "a#d4"]
+    assert checks["title_only"] == ["a#d3"]
+    assert checks["empty"] == ["a#pl01-p1"]
+    assert [x["chunk_id"] for x in checks["over_max"]] == ["a#d4"]
+    assert checks["duplicate_ids"] == ["a#d4"]
