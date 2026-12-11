@@ -46,6 +46,10 @@ Qdrant/Milvus, fine-tuning, vLLM. Do not add them early, not even as stubs.
 - Lint: `uv run ruff check . --fix`, then format: `uv run ruff format .` (one at a time)
 - Download documents: `uv run python -m ingestion.download`
 - Extract text: `uv run python -m ingestion.extract`
+- Parse structure: `uv run python -m ingestion.legal_parser` (data/processed/parsed/{slug}.json,
+  report in data/processed/parse_report.json)
+- Build chunks: `uv run python -m ingestion.chunking` (data/processed/chunks.jsonl, report in
+  data/processed/chunk_report.json)
 - Add new commands here when you create them.
 
 ## Planned layout (phase 1)
@@ -82,14 +86,24 @@ tests/
 - Hierarchy: Chương (Roman numerals) > Mục (optional) > "Điều N. <title>" > khoản "1." >
   điểm "a)". Điểm letters follow the Vietnamese alphabet: a b c d đ e g h i k l m n o p q r s t
   u v x y (no f, j, w, z).
-- VBHN files: footnote markers are glued to words in extracted text (for example
-  "ví điện tử2"), and the footnote text at the bottom of the page names the amending document.
-  Repealed parts read "(được bãi bỏ)". Strip markers from chunk text; keep footnotes as metadata.
+- VBHN files: footnote numbers glued to words in the PDF ("ví điện tử2") become "[^2]" markers
+  in the extracted text, and the footnote text names the amending document. Repealed parts read
+  "(được bãi bỏ)". Strip markers from chunk text; keep footnotes as metadata.
+- Extract format (data/processed/text/{slug}.txt): a "<<<PAGE n>>>" line starts every page;
+  PDF blocks are separated by blank lines, one line per PDF line, and a block is often a single
+  wrapped line. Footnote numbers are "[^n]" in the body and at the start of each footnote. A
+  page's footnote area comes last, after a "<<<FOOTNOTES>>>" line; a block there without
+  "[^n]" continues the previous footnote (a continuation from the previous page comes first).
+  Signature stamps are dropped; page numbers and Công báo headers stay at the top of each page
+  and the parser removes them.
 - Page headers and footers, page numbers and digital-signature blocks are noise.
 - Normalize Unicode to NFC. For indexing only, also normalize tone-mark placement
   (hoà to hòa) and lowercase. Keep the original text for display and citations.
-- Default chunk = one Điều; split a long Điều by khoản. Prefix each chunk with a breadcrumb
-  "<document title> > <Chương> > Điều N. <title>". Chunk id: `{slug}#d{N}` or `{slug}#d{N}-k{M}`.
+- Default chunk = one Điều; an article over 1,800 characters is split by khoản, a khoản over
+  2,500 between điểm (parts of about 1,500). Prefix each chunk with a breadcrumb
+  "{doc_id} – <document title> > <Chương> > <Mục> > Điều N. <title>". Chunk ids: `{slug}#d{N}`,
+  `#d{N}-k{M}`, `#d{N}-k{M}-p{K}`, `#d{N}-p{K}`, `#pl{NN}-p{K}`, and notes `#fn{n}` and
+  `#amended-by-{slug}`.
 - When unsure how a document is formatted, look at the extracted text before writing rules.
 
 ## API budget (about $14 in total)

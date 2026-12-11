@@ -4,8 +4,9 @@ A Vietnamese RAG assistant for e-wallet and digital-payment users. It answers qu
 payment services and regulations, cites the article (Điều/Khoản) it relies on, uses tools for
 calculations, and refuses when the evidence is not enough.
 
-Status: phase 1 (core), in progress. So far the repo can download the source legal documents and
-extract them to plain text. Retrieval, generation and the demo UI come next.
+Status: phase 1 (core), in progress. So far the repo can download the source legal documents,
+extract them to text, parse them into articles, clauses and points with their amendment
+footnotes, and build retrieval chunks. Retrieval, generation and the demo UI come next.
 
 ## Setup
 
@@ -21,6 +22,8 @@ cp .env.example .env   # only needed once LLM features exist
 ```bash
 uv run python -m ingestion.download   # data/raw/{slug}.pdf, fills sha256 and retrieved_at
 uv run python -m ingestion.extract    # data/processed/text/{slug}.txt (Unicode NFC)
+uv run python -m ingestion.legal_parser   # data/processed/parsed/{slug}.json (structure tree)
+uv run python -m ingestion.chunking   # data/processed/chunks.jsonl (retrieval chunks)
 ```
 
 `data/metadata.yaml` lists every document with its number, dates, status, consolidation info,
