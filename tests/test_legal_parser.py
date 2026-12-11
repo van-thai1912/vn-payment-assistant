@@ -167,18 +167,43 @@ def test_parse_footnote_head(head, expected):
 
 
 def test_paragraph_continues_on_the_next_page():
+    wrapped = "2. Phối hợp với các Vụ, Cục, đơn vị có liên quan thuộc Ngân hàng Nhà nước, Bộ"
     parsed = parse(
         page(1, "Điều 1. Phạm vi", "1. Tổ chức cung ứng dịch vụ phải"),
-        page(2, "thực hiện đúng quy định.", "2. Phối hợp với các Vụ, Cục, Bộ"),
+        page(2, "thực hiện đúng quy định.", wrapped),
         page(3, "Công an, các cơ quan liên quan.", end(2)),
     )
     clauses = by_id(parsed)
     assert clauses["d1-k1"]["text"] == "1. Tổ chức cung ứng dịch vụ phải thực hiện đúng quy định."
     assert (clauses["d1-k1"]["page_start"], clauses["d1-k1"]["page_end"]) == (1, 2)
-    joined = "2. Phối hợp với các Vụ, Cục, Bộ Công an, các cơ quan liên quan."
-    assert clauses["d1-k2"]["text"] == joined
-    (join,) = parsed["cross_page_joins"]
-    assert join == {"page": 3, "before": joined[:31], "after": joined[32:]}
+    assert clauses["d1-k2"]["text"] == wrapped + " Công an, các cơ quan liên quan."
+    (join,) = parsed["capital_joins"]
+    assert join["page"] == 3 and join["after"] == "Công an, các cơ quan liên quan."
+
+
+def test_wrapped_lines_in_separate_blocks_on_one_page_are_joined():
+    # PyMuPDF often puts each wrapped line in its own block.
+    parsed = parse(
+        page(
+            1,
+            "Điều 1. Phạm vi",
+            "1. Phạm vi điều chỉnh",  # a short title line: the next block is a new paragraph
+            "Thông tư này quy định về ví điện tử.",
+            "2. Tổ chức đề nghị theo quy định tại khoản 2 Điều 24 Nghị định số 52/2024/NĐ-CP,"
+            " Vụ Thanh toán có văn bản gửi lấy ý kiến của các",
+            "Vụ, Cục, đơn vị có liên quan thuộc Ngân hàng Nhà nước;",  # after a full-width line
+            "a) Thực hiện lệnh thanh toán của chủ ví điện tử sau khi đã kiểm",
+            "tra tính hợp lệ;",  # lowercase: always a continuation
+            end(2),
+        )
+    )
+    units = by_id(parsed)
+    assert units["d1-k1"]["text"] == "1. Phạm vi điều chỉnh\nThông tư này quy định về ví điện tử."
+    assert units["d1-k2"]["text"].endswith("ý kiến của các Vụ, Cục, đơn vị có liên quan thuộc"
+                                           " Ngân hàng Nhà nước;")  # fmt: skip
+    assert units["d1-k2-a"]["text"] == (
+        "a) Thực hiện lệnh thanh toán của chủ ví điện tử sau khi đã kiểm tra tính hợp lệ;"
+    )
 
 
 def test_no_join_after_closing_punctuation_a_heading_or_before_a_unit():
@@ -194,7 +219,7 @@ def test_no_join_after_closing_punctuation_a_heading_or_before_a_unit():
     assert units["d1-a"]["text"] == "a) Kiểm tra hồ sơ; hoặc\n(ii) Đối chiếu dữ liệu;"
     assert units["d1-b"]["text"] == "b) Lưu trữ"
     assert units["d1-c"]["text"] == "c) Báo cáo."
-    assert parsed["cross_page_joins"] == []
+    assert parsed["capital_joins"] == []
 
 
 def test_article_title_wrapping_into_a_new_block_stays_in_the_title():

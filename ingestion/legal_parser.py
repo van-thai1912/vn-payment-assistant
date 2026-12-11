@@ -17,8 +17,11 @@ Rules, in the order they are applied:
 - A paragraph is a block (lines between blank lines); a heading line (Chương, Mục, "Điều N.",
   appendix) or a khoản/điểm line can also start a paragraph inside a block. Lines are joined
   with a space, except inside a document number wrapped after "/" or "-".
-- A paragraph continues on the next page when it is unfinished content (no . ; : ? ! or ” at
-  the end) and the next page does not start with a heading, khoản, điểm, "(i)" or a quote.
+- PyMuPDF often puts each wrapped line in its own block. A block continues the previous
+  paragraph, on the same page or across a page break, when that paragraph is unfinished content
+  (no . ; : ? ! or ” at the end), the block does not start a heading, khoản, điểm, "(i)" or a
+  quote, and it starts with a lowercase letter or follows a full-width line (60 characters or
+  more). A short unfinished line is a title ("1. Phạm vi điều chỉnh") and is not continued.
 - Units must come in sequence (Điều N+1 or Na, khoản M+1 or Ma, the next điểm letter); a
   candidate out of sequence stays text and is reported. Text inside “ ” never starts a unit.
 - The body ends at the first paragraph after Điều 1 that ends with "./." outside quotes, or at an
@@ -53,6 +56,7 @@ def _nfc(text: str) -> str:
 
 VN_LETTERS = _nfc("abcdđeghiklmnopqrstuvxy")  # điểm letters: no f, j, w, z
 TERMINAL = tuple(".;:?!”")
+WRAPPED_LINE_MIN = 60  # a body line this long runs to the right margin: the sentence wraps
 CLOSING_PUNCT = (".", ";", ":")
 
 PAGE_LINE = re.compile(r"^<<<PAGE (\d+)>>>$")
@@ -339,8 +343,11 @@ class Unit:
         parts = [first] + [clean_text(p.raw) for p in self.title_paragraphs]
         return " ".join(part for part in parts if part).strip()
 
+    def text_paragraphs(self) -> list[tuple[str, Paragraph]]:
+        return [(t, p) for t, p in ((clean_text(p.raw), p) for p in self.paragraphs) if t]
+
     def text(self) -> str:
-        return "\n".join(t for t in (clean_text(p.raw) for p in self.paragraphs) if t)
+        return "\n".join(t for t, _ in self.text_paragraphs())
 
     def repealed(self) -> bool:
         if self.type == "article" and REPEALED.match(self.title()):
@@ -448,7 +455,6 @@ class StructureParser:
 
     def feed_page(self, page: Page) -> None:
         block_start = True
-        page_start = True
         for raw in clean_body_lines(page.body_lines):
             if not raw.strip():
                 block_start = True
@@ -457,11 +463,10 @@ class StructureParser:
             if self.mode == "tail":
                 self.tail.append((page.number, line))
             else:
-                self.feed_line(line, page.number, block_start, page_start)
+                self.feed_line(line, page.number, block_start)
             block_start = False
-            page_start = False
 
-    def feed_line(self, line: str, page: int, block_start: bool, page_start: bool) -> None:
+    def feed_line(self, line: str, page: int, block_start: bool) -> None:
         bare = strip_markers(line)
         in_quote = self.depth > 0
         if self.mode == "body" and not in_quote:
@@ -474,7 +479,7 @@ class StructureParser:
                 self.tail.append((page, line))
                 return
         if block_start:
-            if page_start and self.can_join(bare):
+            if self.can_join(bare):
                 self.join(line, bare, page)
             else:
                 self.start_paragraph(line, bare, page, in_quote)
@@ -494,7 +499,12 @@ class StructureParser:
         p = self.para
         if p is None or p.role != "content" or ends_closed(p.lines[-1]):
             return False
-        return not is_structural_start(bare)
+        if is_structural_start(bare):
+            return False
+        if bare[:1].islower():
+            return True
+        # Not in the preamble: its short title lines often run close to 60 characters.
+        return self.mode == "body" and len(strip_markers(p.lines[-1])) >= WRAPPED_LINE_MIN
 
     def join(self, line: str, bare: str, page: int) -> None:
         if not bare[:1].islower():
@@ -835,6 +845,7 @@ def _node(unit: Unit) -> dict[str, Any]:
         "number": unit.number,
         "title": unit.title() if unit.type in ("chapter", "section", "article") else "",
         "text": unit.text(),
+        "paragraph_pages": [[p.page_start, p.page_end] for _, p in unit.text_paragraphs()],
         "footnotes": unit.own_markers(),
         "repealed": unit.repealed(),
         "page_start": page_start,
@@ -908,13 +919,15 @@ def parse_document(text: str, doc: dict[str, Any] | None = None) -> dict[str, An
         if reason:
             skipped.append({**entry, "reason": reason})
             continue
+        # Table superscripts in the body are the table's own notes: "[^1]" -> "(1)".
         body = [
-            line for _, line in appendix.lines[len(appendix.title_lines) :] if line.strip()
-        ]  # table superscripts in the body are the table's own notes: "[^1]" -> "(1)"
-        text = "\n".join(
-            SPACES.sub(" ", MARKER.sub(lambda m: f"({m.group(1)})", line)).strip() for line in body
+            (page, SPACES.sub(" ", MARKER.sub(lambda m: f"({m.group(1)})", line)).strip())
+            for page, line in appendix.lines[len(appendix.title_lines) :]
+            if line.strip()
+        ]
+        kept.append(
+            {**entry, "text": "\n".join(t for _, t in body), "line_pages": [p for p, _ in body]}
         )
-        kept.append({**entry, "text": text})
 
     footnotes = []
     numbers = [note.number for note in notes]
@@ -953,7 +966,7 @@ def parse_document(text: str, doc: dict[str, Any] | None = None) -> dict[str, An
         "appendices": kept,
         "skipped_appendices": skipped,
         "body_end": parser.body_end,
-        "cross_page_joins": parser.capital_joins,
+        "capital_joins": parser.capital_joins,
         "max_quote_paragraphs": parser.max_quote_paragraphs,
         "warnings": warnings,
     }
@@ -997,7 +1010,7 @@ def summarize(parsed: dict[str, Any]) -> dict[str, Any]:
             for a in parsed["skipped_appendices"]
         ],
         "body_end": parsed["body_end"],
-        "cross_page_joins": parsed["cross_page_joins"],
+        "capital_joins": parsed["capital_joins"],
         "max_quote_paragraphs": parsed["max_quote_paragraphs"],
         "warnings": parsed["warnings"],
     }
@@ -1034,8 +1047,10 @@ def print_summary(rows: list[dict[str, Any]]) -> None:
             print(f"  appendix kept: {a['number']} {a['title']!r} pages {a['pages']}")
         for a in r["appendices_skipped"]:
             print(f"  appendix skipped: {a['number']} {a['title']!r} ({a['reason']})")
-        for j in r["cross_page_joins"]:
-            print(f"  join on page {j['page']}: ...{j['before']!r} + {j['after']!r}...")
+        joins = r["capital_joins"]
+        print(f"  blocks joined after a full-width line (capital start): {len(joins)}")
+        for j in joins[:3]:
+            print(f"    page {j['page']}: ...{j['before']!r} + {j['after']!r}...")
         for w in r["warnings"]:
             print(f"  WARNING {w}")
 
