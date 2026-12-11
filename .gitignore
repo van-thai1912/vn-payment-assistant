@@ -15,7 +15,14 @@ dist/
 
 # Generated data (raw legal texts in data/raw/ are committed)
 data/processed/
+data/index/
 *.part
+
+# Kaggle runs: staged dataset, job bundle, downloaded results, local job output
+.kaggle_data/
+.kaggle_runs/
+runs/
+outputs/
 
 # Model caches
 .cache/
