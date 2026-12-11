@@ -463,6 +463,21 @@ def pending_amendment_chunks(
     return chunks
 
 
+def note_chunks(
+    ctx: DocContext,
+    parsed: dict[str, Any],
+    metadata: list[dict[str, Any]],
+    parsed_docs: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """Footnotes with no action outside the preamble, then the pending-amendment notes."""
+    chunks = [
+        footnote_note_chunk(ctx, fn)
+        for fn in parsed["footnotes"]
+        if fn["action"] is None and fn["unit"] not in (None, "preamble")
+    ]
+    return chunks + pending_amendment_chunks(ctx, metadata, parsed_docs)
+
+
 def walk_articles(
     nodes: list[dict[str, Any]],
     chapter: dict[str, Any] | None = None,
@@ -489,10 +504,7 @@ def document_chunks(
         chunks += article_chunks(ctx, article, chapter, section)
     for appendix in parsed["appendices"]:
         chunks += appendix_chunks(ctx, appendix)
-    for fn in parsed["footnotes"]:
-        if fn["action"] is None and fn["unit"] not in (None, "preamble"):
-            chunks.append(footnote_note_chunk(ctx, fn))
-    chunks += pending_amendment_chunks(ctx, metadata, parsed_docs)
+    chunks += note_chunks(ctx, parsed, metadata, parsed_docs)
     return chunks
 
 
