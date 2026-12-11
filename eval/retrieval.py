@@ -16,6 +16,8 @@ Output: eval/reports/retrieval_{timestamp}.json, plus the printed tables. The re
 Configs (k = 10, each question in its own mode):
 - dense; bm25_syllable; bm25_pyvi (skipped without pyvi);
 - hybrid: dense + BM25 with the tokenizer that has the better Recall@5 alone, fused by RRF;
+- hybrid_noaccent: hybrid, plus the accent-free BM25 for queries typed without diacritics (no
+  reranker);
 - hybrid_rerank: hybrid, then the cross-encoder;
 - hybrid_rerank_noaccent: hybrid_rerank, plus the accent-free BM25 for queries typed without
   diacritics.
@@ -91,6 +93,12 @@ BASE_CONFIGS: dict[str, dict[str, Any]] = {
     "bm25_syllable": {"use_dense": False, "use_bm25": True, "bm25_tokenizer": "syllable", **_OFF},
     "bm25_pyvi": {"use_dense": False, "use_bm25": True, "bm25_tokenizer": "pyvi", **_OFF},
     "hybrid": {"use_dense": True, "use_bm25": True, **_OFF},
+    "hybrid_noaccent": {
+        "use_dense": True,
+        "use_bm25": True,
+        "use_reranker": False,
+        "accent_insensitive": True,
+    },
     "hybrid_rerank": {
         "use_dense": True,
         "use_bm25": True,
@@ -104,7 +112,7 @@ BASE_CONFIGS: dict[str, dict[str, Any]] = {
         "accent_insensitive": True,
     },
 }
-HYBRID_CONFIGS = ("hybrid", "hybrid_rerank", "hybrid_rerank_noaccent")
+HYBRID_CONFIGS = ("hybrid", "hybrid_noaccent", "hybrid_rerank", "hybrid_rerank_noaccent")
 ABLATIONS = ("best@fixed", "best@current", "best@all")
 SELECTION_RULES = {
     "hybrid_bm25_tokenizer": "higher Recall@5 of bm25_syllable vs bm25_pyvi; ties: MRR@10, then"
