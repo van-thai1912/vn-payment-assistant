@@ -1,0 +1,222 @@
+{
+  "experiment": "search_latency",
+  "measurement": "staged",
+  "status": "ok",
+  "timestamp": "2026-12-12T02:34:42+07:00",
+  "git": {
+    "commit": "c820bcb7e9078bc17075d30412dcffa7d5a28f04",
+    "dirty": true
+  },
+  "device": {
+    "device": "cpu",
+    "python": "3.11.18",
+    "platform": "Windows-10-10.0.26300-SP0",
+    "processor": "Intel64 Family 6 Model 154 Stepping 3, GenuineIntel",
+    "cpu_count": 16,
+    "torch": "2.15.0+cpu",
+    "torch_threads": 12,
+    "cuda_available": false
+  },
+  "versions": {
+    "llama-index-core": "0.14.26",
+    "llama-index-vector-stores-faiss": "0.8.0",
+    "faiss-cpu": "1.16.1",
+    "sentence-transformers": "6.3.0",
+    "transformers": "5.27.1",
+    "tokenizers": "0.23.3",
+    "huggingface-hub": "2.7.0",
+    "torch": "2.15.0",
+    "rank-bm25": "0.2.2",
+    "pyvi": "0.1.1",
+    "numpy": "2.4.6",
+    "scikit-learn": "1.9.1",
+    "pydantic": "2.14.4"
+  },
+  "settings": {
+    "index": "structured",
+    "mode": "current",
+    "k": 5,
+    "use_dense": true,
+    "use_bm25": true,
+    "bm25_tokenizer": "syllable",
+    "accent_insensitive": true,
+    "use_reranker": true,
+    "candidates": 30,
+    "rrf_k": 60,
+    "embedding_model": "BAAI/bge-m3",
+    "reranker_model": "BAAI/bge-reranker-v2-m3",
+    "reranker_max_length": 1024,
+    "batch_sizes": {
+      "embedder": 8,
+      "reranker": 8
+    }
+  },
+  "index": {
+    "name": "structured",
+    "built_at": "2026-12-12T02:11:27+07:00",
+    "chunks": 631
+  },
+  "load_seconds": {
+    "index": 3.99,
+    "embedder": 9.31,
+    "reranker": 14.21
+  },
+  "system_memory_mb_at_start": {
+    "total": 7860,
+    "available": 949
+  },
+  "memory": [
+    {
+      "step": "start",
+      "rss_mb": 120.8,
+      "peak_mb": 142.0
+    },
+    {
+      "step": "index loaded",
+      "rss_mb": 369.4,
+      "peak_mb": 369.4
+    },
+    {
+      "step": "bge-m3 loaded (alone)",
+      "rss_mb": 946.7,
+      "peak_mb": 993.0
+    },
+    {
+      "step": "embed, dense, BM25 and fusion done for every query",
+      "rss_mb": 2130.7,
+      "peak_mb": 2130.7
+    },
+    {
+      "step": "bge-m3 unloaded",
+      "rss_mb": 690.5,
+      "peak_mb": 2133.8
+    },
+    {
+      "step": "reranker loaded (alone)",
+      "rss_mb": 585.7,
+      "peak_mb": 2338.4
+    },
+    {
+      "step": "after rerank 1",
+      "rss_mb": 1509.3,
+      "peak_mb": 2338.4
+    },
+    {
+      "step": "after rerank 2",
+      "rss_mb": 1378.5,
+      "peak_mb": 2338.4
+    },
+    {
+      "step": "after rerank 3",
+      "rss_mb": 1331.6,
+      "peak_mb": 2338.4
+    }
+  ],
+  "queries": [
+    {
+      "query": "Một tháng mình được chuyển tiền và thanh toán qua ví điện tử tối đa bao nhiêu?",
+      "timings_ms": {
+        "embed": 1315.2,
+        "dense": 6.2,
+        "bm25": 12.9,
+        "fusion": 0.2,
+        "rerank": 94037.7
+      },
+      "total_ms": 95372.2,
+      "rerank_pairs": 53,
+      "bm25_index": "syllable",
+      "top": [
+        {
+          "chunk_id": "40-2024-tt-nhnn-vbhn#d26",
+          "score": 0.9929
+        },
+        {
+          "chunk_id": "50-2024-tt-nhnn-vbhn#pl01-p5",
+          "score": 0.2947
+        },
+        {
+          "chunk_id": "50-2024-tt-nhnn-vbhn#pl01-p2",
+          "score": 0.2588
+        },
+        {
+          "chunk_id": "50-2024-tt-nhnn-vbhn#pl01-p3",
+          "score": 0.2515
+        },
+        {
+          "chunk_id": "50-2024-tt-nhnn-vbhn#pl01-p4",
+          "score": 0.1855
+        }
+      ]
+    },
+    {
+      "query": "mo vi dien tu thi can nhung giay to gi",
+      "timings_ms": {
+        "embed": 148.9,
+        "dense": 1.3,
+        "bm25": 6.4,
+        "fusion": 0.1,
+        "rerank": 89373.7
+      },
+      "total_ms": 89530.4,
+      "rerank_pairs": 51,
+      "bm25_index": "noaccent",
+      "top": [
+        {
+          "chunk_id": "40-2024-tt-nhnn-vbhn#d18-k6",
+          "score": 0.0035
+        },
+        {
+          "chunk_id": "40-2024-tt-nhnn-vbhn#d22-k1",
+          "score": 0.0029
+        },
+        {
+          "chunk_id": "40-2024-tt-nhnn-vbhn#d26",
+          "score": 0.0027
+        },
+        {
+          "chunk_id": "40-2024-tt-nhnn-vbhn#d28-k4",
+          "score": 0.0025
+        },
+        {
+          "chunk_id": "40-2024-tt-nhnn-vbhn#d18-k2",
+          "score": 0.0025
+        }
+      ]
+    },
+    {
+      "query": "Đăng ký ví điện tử trên app thì bên ví có được lấy dữ liệu khuôn mặt, vân tay của mình không?",
+      "timings_ms": {
+        "embed": 176.5,
+        "dense": 1.3,
+        "bm25": 13.1,
+        "fusion": 0.1,
+        "rerank": 79227.6
+      },
+      "total_ms": 79418.6,
+      "rerank_pairs": 54,
+      "bm25_index": "syllable",
+      "top": [
+        {
+          "chunk_id": "40-2024-tt-nhnn-vbhn#d25-k6",
+          "score": 0.0993
+        },
+        {
+          "chunk_id": "40-2024-tt-nhnn-vbhn#d22-k1",
+          "score": 0.0861
+        },
+        {
+          "chunk_id": "40-2024-tt-nhnn-vbhn#d18-k3",
+          "score": 0.0782
+        },
+        {
+          "chunk_id": "40-2024-tt-nhnn-vbhn#d22-k2",
+          "score": 0.0747
+        },
+        {
+          "chunk_id": "40-2024-tt-nhnn-vbhn#d21-k2-p3",
+          "score": 0.0657
+        }
+      ]
+    }
+  ]
+}
