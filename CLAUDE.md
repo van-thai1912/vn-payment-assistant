@@ -50,6 +50,34 @@ Qdrant/Milvus, fine-tuning, vLLM. Do not add them early, not even as stubs.
   report in data/processed/parse_report.json)
 - Build chunks: `uv run python -m ingestion.chunking` (data/processed/chunks.jsonl, report in
   data/processed/chunk_report.json)
+- Baseline chunks for the ablation: `uv run python -m ingestion.chunking_baseline`
+  (data/processed/chunks_fixed.jsonl: windows of ~1,200 characters, 200 overlap, ids `{slug}#w{K}`)
+- Build an index: `uv run python -m ingestion.build_index` (data/index/structured/); the baseline:
+  `uv run python -m ingestion.build_index --chunks data/processed/chunks_fixed.jsonl --name fixed`.
+  Chunk embeddings are cached in data/index/embedding_cache.sqlite, so a rebuild re-embeds only
+  changed chunks.
+- Search: `uv run python -m retrieval.search "câu hỏi" --mode current --k 5` (several queries at
+  once; `--report` writes eval/reports/search_*.json; `--staged` loads one model at a time, for
+  measuring only; `--download-only`; stage switches `--no-dense`, `--no-bm25`, `--no-rerank`,
+  `--no-accent-insensitive`)
+- Retrieval eval, local (slow on CPU): `uv run python -m eval.retrieval`
+  (eval/reports/retrieval_{timestamp}.json; `--configs`, `--limit N`)
+- Retrieval eval on a Kaggle T4, one command at a time (`<KAGGLE_RUN>` is
+  `python "C:/Users/HP/.claude/skills/kaggle-gpu/scripts/kaggle_run.py"`):
+  1. smoke test, no downloads: `uv run python eval/kaggle_job.py --smoke`
+  2. after `uv add` or `uv lock`: `uv run python -m eval.kaggle requirements`
+  3. `uv run python -m eval.kaggle stage` (.kaggle_data/: chunks.jsonl, chunks_fixed.jsonl,
+     metadata.yaml only)
+  4. `kaggle datasets version -p .kaggle_data -m "<note>"` (it was first created, private, with
+     `kaggle datasets create -p .kaggle_data`); wait for `kaggle datasets status
+     <KAGGLE_USERNAME>/vn-payment-retrieval-data` to say ready
+  5. `<KAGGLE_RUN> push --datasets <KAGGLE_USERNAME>/vn-payment-retrieval-data --slug
+     vn-payment-retrieval --include "ingestion/*,retrieval/*,eval/*,requirements-kaggle.txt"
+     --exclude "eval/reports/*" eval/kaggle_job.py --git-commit <sha>` (add `--testset`,
+     `--configs`, `--limit` after the script name)
+  6. `<KAGGLE_RUN> wait` (results in runs/vn-payment-retrieval/<run>/)
+  7. `uv run python -m eval.kaggle install runs/vn-payment-retrieval/<run>` (copies the indexes,
+     cache and report into place and checks that they load here)
 - Add new commands here when you create them.
 
 ## Planned layout (phase 1)
@@ -103,7 +131,8 @@ tests/
   2,500 between điểm (parts of about 1,500). Prefix each chunk with a breadcrumb
   "{doc_id} – <document title> > <Chương> > <Mục> > Điều N. <title>". Chunk ids: `{slug}#d{N}`,
   `#d{N}-k{M}`, `#d{N}-k{M}-p{K}`, `#d{N}-p{K}`, `#pl{NN}-p{K}`, and notes `#fn{n}` and
-  `#amended-by-{slug}`.
+  `#amended-by-{slug}`. The fixed-size baseline (chunks_fixed.jsonl, for the ablation only) uses
+  `{slug}#w{K}`.
 - When unsure how a document is formatted, look at the extracted text before writing rules.
 
 ## API budget (about $14 in total)
