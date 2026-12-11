@@ -31,11 +31,19 @@ Qdrant/Milvus, fine-tuning, vLLM. Do not add them early, not even as stubs.
 - FAISS (faiss-cpu); BM25 (rank-bm25) on Vietnamese word-segmented text (underthesea or pyvi)
 - PDF: PyMuPDF. DOCX: python-docx. Config: pydantic-settings. UI: Chainlit
 
+## Environment
+
+- Dev machine: Windows, PowerShell 5.1 (Git Bash if installed). Repo: C:\Projects\vn-payment-assistant.
+- Always read and write text files with encoding="utf-8". YAML: allow_unicode=True.
+  JSON: ensure_ascii=False. Use pathlib for paths. CLIs call
+  sys.stdout.reconfigure(encoding="utf-8") so Vietnamese text prints correctly.
+- PowerShell 5.1 has no `&&`: run commands one at a time.
+
 ## Commands
 
 - Install: `uv sync`
 - Tests: `uv run pytest -q` (one file: `uv run pytest -q tests/test_x.py`)
-- Lint and format: `uv run ruff check . --fix && uv run ruff format .`
+- Lint: `uv run ruff check . --fix`, then format: `uv run ruff format .` (one at a time)
 - Download documents: `uv run python -m ingestion.download`
 - Extract text: `uv run python -m ingestion.extract`
 - Add new commands here when you create them.
