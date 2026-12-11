@@ -59,8 +59,9 @@ tests/
   issued_date, effective_date, status, consolidated, consolidates, amended_by, source_url,
   local_path, sha256, retrieved_at, notes. Dates are ISO (YYYY-MM-DD). Slugs are unique.
 - Download only from official sites: vbpl.vn, vbpl.moj.gov.vn, datafiles.chinhphu.vn,
-  congbao.chinhphu.vn, sbv.gov.vn. If a download is blocked or needs a login or CAPTCHA, stop
-  and ask me to download the file by hand. Never try to get around a block.
+  congbao.chinhphu.vn, congbaocdn.chinhphu.vn (the official file host for Công báo), sbv.gov.vn.
+  If a download is blocked or needs a login or CAPTCHA, stop and ask me to download the file by
+  hand. Never try to get around a block.
 - Legal texts (văn bản quy phạm pháp luật) may be committed. Never edit files in data/raw/.
 - Prefer consolidated texts (văn bản hợp nhất, VBHN) for current law. Keep originals with
   their dates so the assistant can answer "before and after" questions.
