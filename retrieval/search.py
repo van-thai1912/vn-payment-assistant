@@ -139,6 +139,16 @@ def run_staged(
     return out
 
 
+def system_memory_mb() -> dict[str, float | None]:
+    """Total and available physical memory of the machine, in MB."""
+    try:
+        import psutil
+    except ImportError:
+        return {"total": None, "available": None}
+    memory = psutil.virtual_memory()
+    return {"total": round(memory.total / 2**20), "available": round(memory.available / 2**20)}
+
+
 def download_models(device: str) -> None:
     """Fetch and load each model once, one at a time, then let it go."""
     for model in (Embedder(device=device), Reranker(device=device)):
@@ -189,6 +199,8 @@ def main(argv: list[str] | None = None) -> int:
 
     measurement = "staged" if args.staged else "live"
     steps = Steps()
+    system_memory = system_memory_mb()
+    print(f"system memory at start (MB): {system_memory}")
     steps.mark("start")
     start = time.perf_counter()
     embedder = None if args.no_dense else Embedder(device=args.device)
@@ -260,6 +272,7 @@ def main(argv: list[str] | None = None) -> int:
                 "chunks": index.manifest["chunks"]["count"],
             },
             "load_seconds": load_seconds,
+            "system_memory_mb_at_start": system_memory,
             "memory": steps.rows,
             "queries": [
                 {
