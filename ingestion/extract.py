@@ -9,8 +9,22 @@ blocks, and a "<<<PAGE n>>>" line at the start of every page. Footnote reference
 (digit-only spans that are superscript or clearly smaller than the text around them) become
 "[^n]", both in the body ("ví điện tử[^2]") and at the start of the footnote itself, so the
 two can be matched later. Word merges adjacent references into one span such as "1,2"; that
-becomes "[^1],[^2]". DOCX text comes from python-docx in document order. All output is
-Unicode NFC. This step does not remove headers, footers or other noise: the parser does that.
+becomes "[^1],[^2]".
+
+Footnotes are separated from the body by layout. body_size is the font size that carries the
+most characters in the document. On a page, the small blocks are the blocks below the lowest
+body-size block whose main size is under 0.9 x body_size and that are not digits only. The
+footnote area starts at the first small block if it begins with a footnote number, or if the
+previous page had a footnote area (the block then continues the last footnote of that page);
+otherwise it starts at the first later small block that begins with a footnote number (a small
+table can sit between the body and the footnotes). Small blocks before the area stay in the
+body. Pages without body-size text have no footnote area. The area is written at the end of
+the page after a line "<<<FOOTNOTES>>>"; a continuation is the first block there, without a
+number. Digital-signature stamps (blocks under 9 pt with "Ký bởi", "Người ký", "Cơ quan:",
+"Thời gian ký" or an e-mail address) are dropped.
+
+DOCX text comes from python-docx in document order. All output is Unicode NFC. Page numbers
+and Công báo headers stay at the top of each page: the parser removes them.
 """
 
 from __future__ import annotations
@@ -39,16 +53,26 @@ REPORT_PATH = ROOT / "data" / "processed" / "extract_report.json"
 VN_TZ = timezone(timedelta(hours=7))
 
 PAGE_MARKER = "<<<PAGE {n}>>>"
+FOOTNOTE_SEPARATOR = "<<<FOOTNOTES>>>"
 TEXT_FLAGS = pymupdf.TEXTFLAGS_DICT & ~pymupdf.TEXT_PRESERVE_IMAGES
 SUPERSCRIPT_FLAG = pymupdf.TEXT_FONT_SUPERSCRIPT
 SMALL_FONT_RATIO = 0.8  # a number span below 0.8 x the line's main font size is a marker
+FOOTNOTE_SIZE_RATIO = 0.9  # footnote text is under 0.9 x the body font size
+STAMP_MAX_SIZE = 9.0  # signature stamps are printed in 7-8 pt
+BELOW_TOLERANCE = 1.0  # points: a block may touch the lowest body block and still be "below"
+SNIPPET_CHARS = 60  # characters of a block shown in the report
 MIN_PAGE_CHARS = 100  # fewer non-whitespace characters than this = "almost no text"
 MAX_EMPTY_RATIO = 0.5  # more than this share of near-empty pages = "likely scanned"
 
 DIEU_PREFIX = unicodedata.normalize("NFC", "Điều ")
+STAMP_WORDS = tuple(
+    unicodedata.normalize("NFC", w) for w in ("Ký bởi", "Người ký", "Cơ quan:", "Thời gian ký")
+)
 _DIGITS = re.compile(r"[0-9]+")
 _NUMBER_LIST = re.compile(r"[0-9]+(?:,[0-9]+)*")  # "2" or adjacent references "1,2"
 _MARKER = re.compile(r"\[\^([0-9]+)\]")
+_STARTS_WITH_MARKER = re.compile(r"\s*\[\^[0-9]+\]")
+_EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 _SPACES = re.compile(r"\s+")
 
 
@@ -110,9 +134,19 @@ def render_line(line: dict[str, Any], block_ref: float | None) -> str:
     return "".join(_render_span(span, ref) for span in spans).rstrip()
 
 
-def render_page(page_dict: dict[str, Any]) -> str:
-    """One output line per PDF line, a blank line between blocks; image blocks are skipped."""
-    blocks_out: list[str] = []
+@dataclass
+class Block:
+    """A rendered PDF text block: its lines, its main font size and its vertical extent."""
+
+    text: str
+    size: float | None
+    y0: float
+    y1: float
+
+
+def page_blocks(page_dict: dict[str, Any]) -> list[Block]:
+    """The page's text blocks in PyMuPDF order, one line per PDF line; images are skipped."""
+    blocks: list[Block] = []
     for block in page_dict["blocks"]:
         if block.get("type", 0) != 0:
             continue
@@ -123,15 +157,131 @@ def render_page(page_dict: dict[str, Any]) -> str:
         lines = [render_line(line, block_ref) for line in block["lines"]]
         lines = [line for line in lines if line.strip()]
         if lines:
-            blocks_out.append("\n".join(lines))
-    return "\n\n".join(blocks_out)
+            blocks.append(Block("\n".join(lines), block_ref, block["bbox"][1], block["bbox"][3]))
+    return blocks
+
+
+def document_body_size(page_dicts: list[dict[str, Any]]) -> float | None:
+    """The font size that carries the most characters in the whole document."""
+    return main_font_size(
+        span
+        for page_dict in page_dicts
+        for block in page_dict["blocks"]
+        if block.get("type", 0) == 0
+        for line in block["lines"]
+        for span in line["spans"]
+    )
+
+
+def is_stamp_block(block: Block) -> bool:
+    """A digital-signature stamp: under 9 pt, with a signer, agency, time or e-mail field."""
+    if block.size is None or block.size >= STAMP_MAX_SIZE:
+        return False
+    return any(word in block.text for word in STAMP_WORDS) or bool(_EMAIL.search(block.text))
+
+
+@dataclass
+class PageSplit:
+    body: list[Block]
+    footnotes: list[Block]
+    kind: str | None  # "marker", "continuation", "after_small_blocks" or None (no area)
+    stamps: list[Block]
+    small_kept: list[Block]  # small blocks below the body that stay in the body
+
+
+def split_page(blocks: list[Block], body_size: float | None, prev_had_area: bool) -> PageSplit:
+    """Drop signature stamps and separate the footnote area (see the module docstring)."""
+    stamps = [b for b in blocks if is_stamp_block(b)]
+    blocks = [b for b in blocks if not is_stamp_block(b)]
+    body_blocks = [b for b in blocks if body_size is not None and b.size == body_size]
+    if not body_blocks:
+        return PageSplit(blocks, [], None, stamps, [])
+    lowest = max(body_blocks, key=lambda b: b.y1)
+    small = [
+        b
+        for b in blocks
+        if b.y0 >= lowest.y1 - BELOW_TOLERANCE
+        and b.size is not None
+        and b.size < FOOTNOTE_SIZE_RATIO * body_size
+        and not _DIGITS.fullmatch(b.text.strip())
+    ]
+    if not small:
+        return PageSplit(blocks, [], None, stamps, [])
+    starts = [i for i, b in enumerate(small) if _STARTS_WITH_MARKER.match(b.text)]
+    if starts and starts[0] == 0:
+        start, kind = 0, "marker"
+    elif prev_had_area:
+        start, kind = 0, "continuation"
+    elif starts:
+        start, kind = starts[0], "after_small_blocks"
+    else:
+        return PageSplit(blocks, [], None, stamps, small)
+    area = small[start:]
+    area_ids = {id(b) for b in area}
+    body = [b for b in blocks if id(b) not in area_ids]
+    return PageSplit(body, area, kind, stamps, small[:start])
+
+
+def render_split(split: PageSplit) -> str:
+    """Body blocks, then "<<<FOOTNOTES>>>" and the footnote blocks; blank lines between blocks."""
+    parts = ["\n\n".join(b.text for b in split.body)] if split.body else []
+    if split.footnotes:
+        parts.append(FOOTNOTE_SEPARATOR + "\n" + "\n\n".join(b.text for b in split.footnotes))
+    return "\n\n".join(parts)
+
+
+def snippet(text: str, limit: int = SNIPPET_CHARS) -> str:
+    return normalize_text(" ".join(text.split()))[:limit]
+
+
+@dataclass
+class PdfLayout:
+    """What the footnote and stamp rules did, for the extract report."""
+
+    body_font_size: float | None
+    footnote_area_pages: list[int] = field(default_factory=list)
+    continuation_blocks: list[dict[str, Any]] = field(default_factory=list)
+    stamp_blocks: list[dict[str, Any]] = field(default_factory=list)
+    small_blocks_kept_in_body: list[dict[str, Any]] = field(default_factory=list)
+
+
+def extract_pdf(path: Path) -> tuple[list[str], PdfLayout]:
+    with pymupdf.open(path) as pdf:
+        page_dicts = [page.get_text("dict", flags=TEXT_FLAGS) for page in pdf]
+    body_size = document_body_size(page_dicts)
+    layout = PdfLayout(body_size)
+    pages: list[str] = []
+    prev_had_area = False
+    for number, page_dict in enumerate(page_dicts, start=1):
+        split = split_page(page_blocks(page_dict), body_size, prev_had_area)
+        prev_had_area = bool(split.footnotes)
+        pages.append(normalize_text(render_split(split)))
+        if split.footnotes:
+            layout.footnote_area_pages.append(number)
+        if split.kind == "continuation":
+            for block in split.footnotes:
+                if _STARTS_WITH_MARKER.match(block.text):
+                    break
+                layout.continuation_blocks.append({"page": number, "text": snippet(block.text)})
+        layout.stamp_blocks.extend({"page": number, "text": snippet(b.text)} for b in split.stamps)
+        if split.small_kept:
+            layout.small_blocks_kept_in_body.append(
+                {
+                    "page": number,
+                    "blocks": len(split.small_kept),
+                    "first": snippet(split.small_kept[0].text),
+                }
+            )
+    return pages, layout
 
 
 def extract_pdf_pages(path: Path) -> list[str]:
-    with pymupdf.open(path) as pdf:
-        return [
-            normalize_text(render_page(page.get_text("dict", flags=TEXT_FLAGS))) for page in pdf
-        ]
+    return extract_pdf(path)[0]
+
+
+def body_part(page_text: str) -> str:
+    """The page text before the footnote area."""
+    return page_text.partition(FOOTNOTE_SEPARATOR)[0]
 
 
 def join_pages(pages: list[str]) -> str:
@@ -249,6 +399,11 @@ class DocReport:
     dieu_lines: dict[str, Any] = field(default_factory=dict)
     footnotes: dict[str, Any] = field(default_factory=dict)
     repeated_edge_lines: list[dict[str, Any]] = field(default_factory=list)
+    body_font_size: float | None = None
+    footnote_area_pages: list[int] = field(default_factory=list)
+    continuation_blocks: list[dict[str, Any]] = field(default_factory=list)
+    stamp_blocks: list[dict[str, Any]] = field(default_factory=list)
+    small_blocks_kept_in_body: list[dict[str, Any]] = field(default_factory=list)
 
 
 def extract_document(doc: dict[str, Any], root: Path = ROOT, out_dir: Path = TEXT_DIR) -> DocReport:
@@ -261,7 +416,7 @@ def extract_document(doc: dict[str, Any], root: Path = ROOT, out_dir: Path = TEX
         return DocReport(slug, ext, None, 0, False, "skipped: legacy .doc, convert it to .docx")
 
     if ext == "pdf":
-        pages = extract_pdf_pages(path)
+        pages, layout = extract_pdf(path)
         text = join_pages(pages)
         counts = [visible_chars(page) for page in pages]
         report = DocReport(
@@ -272,7 +427,12 @@ def extract_document(doc: dict[str, Any], root: Path = ROOT, out_dir: Path = TEX
             is_likely_scanned(counts),
             "ok",
             near_empty_pages=[n for n, c in enumerate(counts, start=1) if c < MIN_PAGE_CHARS],
-            repeated_edge_lines=find_repeated_edge_lines(pages),
+            repeated_edge_lines=find_repeated_edge_lines([body_part(page) for page in pages]),
+            body_font_size=layout.body_font_size,
+            footnote_area_pages=layout.footnote_area_pages,
+            continuation_blocks=layout.continuation_blocks,
+            stamp_blocks=layout.stamp_blocks,
+            small_blocks_kept_in_body=layout.small_blocks_kept_in_body,
         )
     elif ext == "docx":
         text = extract_docx_text(path)
@@ -320,6 +480,19 @@ def print_summary(reports: list[DocReport]) -> None:
             print(f"  repeated first/last lines (on >= 30% of {r.pages} pages):")
             for item in r.repeated_edge_lines or [{"form": "(none)", "pages": 0, "example": ""}]:
                 print(f"    {item['pages']:>3}x  {item['form']!r}  e.g. {item['example']!r}")
+            areas = r.footnote_area_pages
+            print(f"  body font size: {r.body_font_size} pt; footnote areas on {len(areas)} pages")
+            if areas:
+                print(f"    pages: {areas}")
+            for item in r.continuation_blocks:
+                print(f"  continuation block, page {item['page']}: {item['text']!r}")
+            for item in r.stamp_blocks:
+                print(f"  stamp dropped, page {item['page']}: {item['text']!r}")
+            for item in r.small_blocks_kept_in_body:
+                print(
+                    f"  small blocks kept in the body, page {item['page']}"
+                    f" ({item['blocks']}): {item['first']!r}"
+                )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -346,6 +519,8 @@ def main(argv: list[str] | None = None) -> int:
         "pymupdf_version": pymupdf.__version__,
         "settings": {
             "small_font_ratio": SMALL_FONT_RATIO,
+            "footnote_size_ratio": FOOTNOTE_SIZE_RATIO,
+            "stamp_max_size": STAMP_MAX_SIZE,
             "min_page_chars": MIN_PAGE_CHARS,
             "max_empty_ratio": MAX_EMPTY_RATIO,
         },

@@ -3,12 +3,17 @@ import pymupdf
 import pytest
 
 from ingestion.extract import (
+    FOOTNOTE_SEPARATOR,
+    Block,
     dieu_line_stats,
     extract_document,
+    extract_pdf,
     extract_pdf_pages,
     find_repeated_edge_lines,
     footnote_marker_stats,
     is_likely_scanned,
+    is_stamp_block,
+    split_page,
 )
 
 
@@ -187,3 +192,141 @@ def test_find_repeated_edge_lines_orders_ties_by_text():
 
 def test_find_repeated_edge_lines_needs_two_pages():
     assert find_repeated_edge_lines(["CÔNG BÁO/Số 1\nx"]) == []
+
+
+# --- footnote areas and signature stamps --------------------------------------------------------
+
+
+def _blocks(*specs):
+    """(text, size, y0) -> Block; every block is 12 points high."""
+    return [Block(text, size, y0, y0 + 12) for text, size, y0 in specs]
+
+
+BODY = [("Điều 1. Phạm vi điều chỉnh", 14.0, 60), ("1. Nội dung khoản một.", 14.0, 100)]
+
+
+def test_footnote_area_starts_at_a_numbered_small_block():
+    blocks = _blocks(("12", 12.0, 30), *BODY, ("[^1] Khoản này được sửa đổi.", 12.0, 700))
+    split = split_page(blocks, 14.0, prev_had_area=False)
+    assert [b.text for b in split.footnotes] == ["[^1] Khoản này được sửa đổi."]
+    assert split.kind == "marker"
+    assert [b.text for b in split.body] == ["12", BODY[0][0], BODY[1][0]]  # page number stays
+
+
+def test_unnumbered_small_block_continues_the_previous_pages_footnote():
+    blocks = _blocks(*BODY, ("tiếp theo của chú thích.", 12.0, 690), ("[^2] Mới.", 12.0, 720))
+    split = split_page(blocks, 14.0, prev_had_area=True)
+    assert split.kind == "continuation"
+    assert [b.text for b in split.footnotes] == ["tiếp theo của chú thích.", "[^2] Mới."]
+
+
+def test_small_blocks_without_numbers_stay_in_the_body():
+    blocks = _blocks(*BODY, ("STT", 12.0, 600), ("Loại giao dịch", 12.0, 620))
+    split = split_page(blocks, 14.0, prev_had_area=False)
+    assert split.footnotes == [] and split.kind is None
+    assert [b.text for b in split.small_kept] == ["STT", "Loại giao dịch"]
+    assert len(split.body) == 4
+
+
+def test_footnote_area_can_start_after_a_small_table():
+    blocks = _blocks(*BODY, ("STT", 12.0, 600), ("[^52] Phụ lục này được thay thế.", 12.0, 720))
+    split = split_page(blocks, 14.0, prev_had_area=False)
+    assert split.kind == "after_small_blocks"
+    assert [b.text for b in split.footnotes] == ["[^52] Phụ lục này được thay thế."]
+    assert "STT" in [b.text for b in split.body]
+
+
+def test_small_text_above_the_lowest_body_block_is_not_a_footnote():
+    blocks = _blocks(("[^1] Ghi chú nhỏ phía trên.", 12.0, 40), *BODY)
+    split = split_page(blocks, 14.0, prev_had_area=True)
+    assert split.footnotes == []
+
+
+def test_page_without_body_size_text_has_no_footnote_area():
+    blocks = _blocks(("Mẫu số 01", 12.0, 60), ("[^3] Chú thích trong biểu mẫu.", 12.0, 700))
+    split = split_page(blocks, 14.0, prev_had_area=True)
+    assert split.footnotes == [] and len(split.body) == 2
+
+
+def test_signature_stamp_blocks_are_dropped():
+    stamp = "Người ký: CỔNG THÔNG TIN ĐIỆN TỬ CHÍNH PHỦ\nEmail: thongtin@chinhphu.vn\nCơ quan: X"
+    blocks = _blocks(*BODY, (stamp, 7.7, 780))
+    split = split_page(blocks, 14.0, prev_had_area=False)
+    assert [b.text for b in split.stamps] == [stamp]
+    assert all(b.text != stamp for b in split.body + split.footnotes)
+
+
+@pytest.mark.parametrize(
+    ("text", "size", "stamp"),
+    [
+        ("Ký bởi: CÔNG BÁO\nNgày ký: 2026-04-10", 8.0, True),
+        ("Thời gian ký: 17.11.2025 14:54:39 +07:00", 7.7, True),
+        ("Liên hệ: someone@example.vn", 8.0, True),
+        ("Người ký: X", 12.0, False),  # body-size text that mentions a signer
+        ("(1) Ghi chú của bảng.", 8.0, False),
+    ],
+)
+def test_is_stamp_block(text, size, stamp):
+    assert is_stamp_block(Block(text, size, 0, 10)) is stamp
+
+
+def _pdf_body(page, lines=6):
+    for i in range(lines):
+        page.insert_text((72, 72 + 20 * i), f"Dieu {i + 1}. Body line in 14 point.", fontsize=14)
+
+
+def _pdf_note(page, y, html):
+    page.insert_htmlbox(pymupdf.Rect(72, y, 520, y + 40), f'<p style="font-size:12px">{html}</p>')
+
+
+def test_pdf_footnote_area_and_continuation_are_written_after_the_separator(tmp_path):
+    path = _raw_path(tmp_path, "notes", "pdf")
+    pdf = pymupdf.open()
+    first = pdf.new_page()
+    _pdf_body(first)
+    first.insert_htmlbox(
+        pymupdf.Rect(72, 220, 520, 260), '<p style="font-size:14px">The word<sup>1</sup> end.</p>'
+    )
+    _pdf_note(first, 700, '<sup style="font-size:8px">1</sup> Footnote one starts here')
+    first.insert_text((300, 800), "Email: someone@example.vn", fontsize=8)  # stamp
+    second = pdf.new_page()
+    _pdf_body(second)
+    _pdf_note(second, 680, "and ends on the next page.")
+    _pdf_note(second, 730, '<sup style="font-size:8px">2</sup> Footnote two.')
+    pdf.save(path)
+
+    pages, layout = extract_pdf(path)
+
+    assert pages[0].splitlines()[-3:] == [
+        "",
+        FOOTNOTE_SEPARATOR,
+        "[^1] Footnote one starts here",
+    ]
+    assert "The word[^1] end." in pages[0].splitlines()
+    assert "someone@example.vn" not in pages[0]
+    assert pages[1].split(FOOTNOTE_SEPARATOR + "\n")[1] == (
+        "and ends on the next page.\n\n[^2] Footnote two."
+    )
+    assert layout.body_font_size == 14.0
+    assert layout.footnote_area_pages == [1, 2]
+    assert layout.continuation_blocks == [{"page": 2, "text": "and ends on the next page."}]
+    assert layout.stamp_blocks == [{"page": 1, "text": "Email: someone@example.vn"}]
+
+
+def test_pdf_small_table_without_numbers_stays_in_the_body(tmp_path):
+    path = _raw_path(tmp_path, "table", "pdf")
+    pdf = pymupdf.open()
+    page = pdf.new_page()
+    _pdf_body(page)
+    _pdf_note(page, 700, "Small table cell")
+    pdf.save(path)
+
+    report = extract_document(_doc("table", "pdf"), root=tmp_path, out_dir=tmp_path / "out")
+    text = (tmp_path / "out" / "table.txt").read_text(encoding="utf-8")
+
+    assert FOOTNOTE_SEPARATOR not in text
+    assert text.rstrip().endswith("Small table cell")
+    assert report.footnote_area_pages == []
+    assert report.small_blocks_kept_in_body == [
+        {"page": 1, "blocks": 1, "first": "Small table cell"}
+    ]
