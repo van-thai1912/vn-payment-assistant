@@ -1,0 +1,30 @@
+[project]
+name = "vn-payment-assistant"
+version = "0.1.0"
+description = "Vietnamese RAG assistant for e-wallet and digital-payment regulations"
+readme = "README.md"
+requires-python = ">=3.11,<3.12"
+dependencies = [
+    "httpx>=0.29.0",
+    "pydantic-settings>=2.16.4",
+    "pymupdf>=2.2",
+    "python-docx>=1.2.0",
+    "pyyaml>=6.0.4",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "ruff>=0.17.7",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

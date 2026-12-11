@@ -1,0 +1,5 @@
+* text=auto
+# Raw legal documents: never touch line endings, so sha256 in data/metadata.yaml stays valid
+*.pdf binary
+*.doc binary
+*.docx binary

@@ -1,0 +1,36 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
+# Virtual environment
+.venv/
+
+# Secrets: keep only the example file
+.env
+.env.*
+!.env.example
+
+# Generated data (raw legal texts in data/raw/ are committed)
+data/processed/
+*.part
+
+# Model caches
+.cache/
+models/
+hf_cache/
+
+# Tool caches
+.pytest_cache/
+.ruff_cache/
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Local Claude Code settings
+.claude/settings.local.json
