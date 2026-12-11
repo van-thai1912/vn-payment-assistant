@@ -64,7 +64,8 @@ tests/
 ## Data rules
 
 - Every document has an entry in data/metadata.yaml with: doc_id, slug, title, doc_type, issuer,
-  issued_date, effective_date, status, consolidated, consolidates, amended_by, source_url,
+  issued_date, effective_date, base_effective_date (required when consolidated is true: the
+  effective date of the base text), status, consolidated, consolidates, amended_by, source_url,
   local_path, sha256, retrieved_at, notes. Dates are ISO (YYYY-MM-DD). Slugs are unique.
 - Download only from official sites: vbpl.vn, vbpl.moj.gov.vn, datafiles.chinhphu.vn,
   congbao.chinhphu.vn, congbaocdn.chinhphu.vn (the official file host for Công báo), sbv.gov.vn.

@@ -32,6 +32,9 @@ REQUIRED_FIELDS = (
     "retrieved_at",
     "notes",
 )
+# Optional: base_effective_date, the effective date of the base text. It is required when
+# consolidated is true, because effective_date of a consolidated text (VBHN) is the date of the
+# latest amendment it includes.
 NON_EMPTY_FIELDS = (
     "doc_id",
     "slug",
@@ -155,6 +158,11 @@ def validate_entry(doc: Any) -> list[str]:
         errors.append(f"{label}: a consolidated text must list its doc_id in 'consolidates'")
     if doc["consolidated"] is False and doc["consolidates"]:
         errors.append(f"{label}: 'consolidates' must be empty when consolidated is false")
+    base_date = doc.get("base_effective_date")
+    if base_date not in (None, "") and not _is_iso_date(base_date):
+        errors.append(f"{label}: base_effective_date '{base_date}' is not an ISO date (YYYY-MM-DD)")
+    if doc["consolidated"] is True and base_date in (None, ""):
+        errors.append(f"{label}: 'base_effective_date' is required when consolidated is true")
 
     slug = doc["slug"]
     if not isinstance(slug, str) or not SLUG_RE.match(slug):

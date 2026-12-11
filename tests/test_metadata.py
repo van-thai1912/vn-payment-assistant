@@ -133,6 +133,38 @@ def test_valid_optional_values_pass():
     assert validate_entry(entry) == []
 
 
+def _consolidated(**changes):
+    return _with(consolidated=True, consolidates=["52/2024/NĐ-CP"], **changes)
+
+
+def test_consolidated_entry_with_base_effective_date_passes():
+    assert validate_entry(_consolidated(base_effective_date="2024-07-01")) == []
+
+
+@pytest.mark.parametrize("changes", [{}, {"base_effective_date": ""}])
+def test_consolidated_entry_needs_base_effective_date(changes):
+    errors = validate_entry(_consolidated(**changes))
+    assert any("'base_effective_date' is required" in e for e in errors), errors
+
+
+@pytest.mark.parametrize("bad_date", ["01/07/2024", "2024-02-30", 20240701])
+def test_bad_base_effective_date_is_reported(bad_date):
+    errors = validate_entry(_consolidated(base_effective_date=bad_date))
+    assert any("base_effective_date" in e and "ISO date" in e for e in errors), errors
+
+
+@pytest.mark.parametrize("value", ["", "2024-07-01"])
+def test_base_effective_date_is_optional_for_other_texts(value):
+    assert validate_entry(_with(base_effective_date=value)) == []
+
+
+def test_consolidated_texts_in_metadata_have_base_effective_date(docs):
+    for doc in docs:
+        if doc["consolidated"]:
+            assert doc.get("base_effective_date"), doc["slug"]
+            assert doc["base_effective_date"] <= doc["effective_date"], doc["slug"]
+
+
 def test_duplicate_slugs_are_reported():
     errors = validate_documents([copy.deepcopy(GOOD), copy.deepcopy(GOOD)])
     assert any("duplicate slug" in e for e in errors)
