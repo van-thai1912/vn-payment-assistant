@@ -55,7 +55,8 @@ def test_kaggle_job_smoke_run_then_install_check(tmp_path, monkeypatch):
     data = tmp_path / "data"
     data.mkdir()
     write_jsonl(data / "chunks.jsonl", CHUNKS)
-    write_jsonl(data / "chunks_fixed.jsonl", CHUNKS)
+    twin = {**CHUNKS[0], "chunk_id": CHUNKS[0]["chunk_id"] + "-twin"}  # same text, other id
+    write_jsonl(data / "chunks_fixed.jsonl", [*CHUNKS, twin])
     (data / "metadata.yaml").write_text(
         (kaggle.ROOT / "data" / "metadata.yaml").read_text(encoding="utf-8"), encoding="utf-8"
     )

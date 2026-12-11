@@ -186,10 +186,12 @@ def check_indexes(index_root: Path, names: list[str], cache_path: Path) -> list[
             problems.append(f"{name}: {index.size} vectors for {chunks['count']} chunks")
         key = manifest["embedding"]["cache_key"]
         ids = index.position_ids
-        found = cache.get_many(key, [text_sha256(index.nodes[i].text) for i in ids])
-        print(f"{name}: the cache covers {len(found)}/{len(ids)} chunks under {key}")
-        if len(found) != len(ids):
-            problems.append(f"{name}: the cache lacks {len(ids) - len(found)} chunk vectors")
+        hashes = [text_sha256(index.nodes[i].text) for i in ids]  # equal texts share a row
+        found = cache.get_many(key, hashes)
+        covered = sum(1 for h in hashes if h in found)
+        print(f"{name}: the cache covers {covered}/{len(ids)} chunks under {key}")
+        if covered != len(ids):
+            problems.append(f"{name}: the cache lacks {len(ids) - covered} chunk vectors")
         faiss_index = index.vector_index.vector_store.client
         diffs = []
         for position in range(0, len(ids), max(1, len(ids) // 20)):
