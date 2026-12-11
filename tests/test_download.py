@@ -4,7 +4,7 @@ from datetime import datetime
 import httpx
 import pytest
 
-from ingestion.download import check_response, download_one
+from ingestion.download import Outcome, check_response, download_one, print_summary
 
 PDF_BYTES = b"%PDF-1.7\n" + b"0" * 20_000 + b"\n%%EOF\n"
 DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
@@ -114,6 +114,34 @@ def test_unofficial_url_is_not_requested(tmp_path):
 def test_missing_url_goes_to_manual_list(tmp_path):
     outcome = download_one(_client(lambda r: httpx.Response(500)), _doc(url=""), root=tmp_path)
     assert outcome.status == "manual" and "source_url is empty" in outcome.detail
+
+
+def test_text_held_by_a_consolidated_text_is_skipped_without_a_request(tmp_path):
+    def handler(request):  # must not be called
+        raise AssertionError("nothing to download")
+
+    doc = _doc(slug="22-2026-tt-nhnn", url="")
+    outcome = download_one(_client(handler), doc, root=tmp_path, held_by="40-2024-tt-nhnn-vbhn")
+    assert outcome.status == "skipped" and "40-2024-tt-nhnn-vbhn" in outcome.detail
+    assert doc["sha256"] == "" and doc["retrieved_at"] == ""
+
+
+def test_summary_lists_skipped_entries_apart_from_manual_downloads(capsys):
+    held = _doc(slug="22-2026-tt-nhnn", url="")
+    held["doc_id"] = "22/2026/TT-NHNN"
+    missing = _doc(slug="436-2026-nd-cp", url="")
+    missing["doc_id"] = "436/2026/NĐ-CP"
+    skipped = (held, Outcome(held["slug"], "skipped", "its text is already in the corpus"))
+    manual = (missing, Outcome(missing["slug"], "manual", "source_url is empty"))
+
+    assert print_summary([skipped]) == 0
+    out = capsys.readouterr().out
+    assert "22/2026/TT-NHNN" in out and "Manual downloads needed: none" in out
+
+    assert print_summary([skipped, manual]) == 1
+    out = capsys.readouterr().out
+    manual_part = out.split("MANUAL DOWNLOAD NEEDED", 1)[1]
+    assert "436-2026-nd-cp.pdf" in manual_part and "22/2026/TT-NHNN" not in manual_part
 
 
 def test_existing_file_is_kept_and_hashed(tmp_path):

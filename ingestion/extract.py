@@ -46,7 +46,7 @@ import docx
 import pymupdf
 from docx.table import Table
 
-from ingestion.metadata import ROOT, load_metadata
+from ingestion.metadata import ROOT, load_metadata, raw_corpus_slugs, text_holder
 
 TEXT_DIR = ROOT / "data" / "processed" / "text"
 REPORT_PATH = ROOT / "data" / "processed" / "extract_report.json"
@@ -406,12 +406,20 @@ class DocReport:
     small_blocks_kept_in_body: list[dict[str, Any]] = field(default_factory=list)
 
 
-def extract_document(doc: dict[str, Any], root: Path = ROOT, out_dir: Path = TEXT_DIR) -> DocReport:
+def extract_document(
+    doc: dict[str, Any],
+    root: Path = ROOT,
+    out_dir: Path = TEXT_DIR,
+    held_by: str | None = None,
+) -> DocReport:
+    """Extract one document. `held_by` is the consolidated text that already holds this
+    document's text (ingestion.metadata.text_holder): a missing file is then no problem."""
     slug = doc["slug"]
     path = root / doc["local_path"]
     ext = path.suffix.lower().lstrip(".")
     if not path.exists():
-        return DocReport(slug, ext, None, 0, False, "manual download needed")
+        status = f"skipped: text held in {held_by}" if held_by else "manual download needed"
+        return DocReport(slug, ext, None, 0, False, status)
     if ext == "doc":
         return DocReport(slug, ext, None, 0, False, "skipped: legacy .doc, convert it to .docx")
 
@@ -502,7 +510,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--only", nargs="+", metavar="SLUG", help="extract only these slugs")
     args = parser.parse_args(argv)
 
-    docs = load_metadata()
+    metadata = load_metadata()
+    docs = metadata
     if args.only:
         unknown = set(args.only) - {d["slug"] for d in docs}
         if unknown:
@@ -510,7 +519,8 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         docs = [d for d in docs if d["slug"] in args.only]
 
-    reports = [extract_document(doc) for doc in docs]
+    corpus = raw_corpus_slugs(metadata)
+    reports = [extract_document(doc, held_by=text_holder(doc, metadata, corpus)) for doc in docs]
     print_summary(reports)
 
     REPORT_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -530,7 +540,11 @@ def main(argv: list[str] | None = None) -> int:
         json.dump(payload, fh, ensure_ascii=False, indent=2)
     text_dir, report = TEXT_DIR.relative_to(ROOT), REPORT_PATH.relative_to(ROOT)
     print(f"\nText files in {text_dir}; report in {report}")
-    return 0 if all(r.status == "ok" for r in reports) else 1
+    return (
+        0
+        if all(r.status == "ok" or r.status.startswith("skipped: text held") for r in reports)
+        else 1
+    )
 
 
 if __name__ == "__main__":

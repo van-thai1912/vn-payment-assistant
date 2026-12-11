@@ -1,5 +1,10 @@
+import json
+
+import pytest
+
 from ingestion.chunking import (
     ARTICLE_MAX,
+    CHUNKS_PATH,
     CLAUSE_MAX,
     LEAD_IN_MAX,
     PART_TARGET,
@@ -368,6 +373,113 @@ def test_pending_amendment_note_comes_from_metadata():
     other = parse_document(page(1, "Điều 1. B", "Nội dung./."), amending)
     both = build_chunks({"t": parsed, "436-2026-nd-cp": other}, [doc, amending])
     assert not any("amended-by" in c["chunk_id"] for c in both)
+
+
+# --- articles repealed by a later document (metadata: repealed_parts) --------------------------
+
+REPEALER = meta(
+    doc_id="22/2026/TT-NHNN",
+    slug="22-2026-tt-nhnn",
+    title="Thông tư sửa đổi, bổ sung một số điều",
+    issued_date="2026-05-19",
+    effective_date="2026-05-19",
+)
+REPEAL_NOTE = (
+    "Ghi chú: Điều 1 được bãi bỏ theo khoản 2 Điều 6 Thông tư 22/2026/TT-NHNN, hiệu lực từ"
+    " 19/05/2026."
+)
+
+
+def test_repealed_article_is_flagged_in_every_chunk_with_a_note():
+    clauses = [sentence(900, f"{k}. Nội dung khoản") for k in (1, 2, 3)]
+    doc = meta(
+        status="partially_repealed",
+        effective_date="2025-11-05",
+        amended_by=["22/2026/TT-NHNN"],
+        repealed_parts=[
+            {
+                "articles": ["1"],
+                "repealed_by": "22/2026/TT-NHNN",
+                "provision": "khoản 2 Điều 6",
+                "effective_date": "2026-05-19",
+            }
+        ],
+    )
+    pages = page(1, "Điều 1. Trách nhiệm phối hợp", *clauses, "Điều 2. Hiệu lực", "Có hiệu lực./.")
+    parsed = parse_document(pages, doc)
+    chunks = {c["chunk_id"]: c for c in build_chunks({"t": parsed}, [doc, REPEALER])}
+    repealed = [chunks[f"t#d1-k{k}"] for k in (1, 2, 3)]
+    for chunk in repealed:
+        assert chunk["repealed"] is True
+        assert chunk["text"].endswith("\n" + REPEAL_NOTE)
+        assert chunk["char_count"] == len(chunk["text"])
+        assert chunk["amendments"] == [
+            {
+                "footnote": None,
+                "action": "bãi bỏ",
+                "scope": "Điều",
+                "source_doc": "22/2026/TT-NHNN",
+                "source_provision": "khoản 2 Điều 6",
+                "effective_date": "2026-05-19",
+                "raw": None,
+            }
+        ]
+        assert chunk["effective_from"] == "2025-11-05"  # when the text took effect
+        assert chunk["doc_status"] == "partially_repealed"
+    other = chunks["t#d2"]
+    assert other["repealed"] is False and "Ghi chú" not in other["text"]
+    assert other["amendments"] == []
+
+
+def test_no_pending_note_for_an_amending_text_a_consolidated_text_holds():
+    vbhn = meta(
+        slug="t-vbhn",
+        title=f"{TITLE} (văn bản hợp nhất)",
+        consolidated=True,
+        consolidates=["1/2024/TT-NHNN", "22/2026/TT-NHNN"],
+        base_effective_date="2024-07-17",
+    )
+    later = meta(
+        doc_id="436/2026/NĐ-CP",
+        slug="436-2026-nd-cp",
+        title="Nghị định sửa đổi",
+        doc_type="nghi_dinh",
+        issued_date="2026-12-05",
+        effective_date="2027-03-01",
+        status="not_yet_effective",
+    )
+    doc = meta(status="amended", amended_by=["22/2026/TT-NHNN", "436/2026/NĐ-CP"])
+    metadata = [vbhn, doc, REPEALER, later]
+    parsed = {
+        "t": parse_document(page(1, "Điều 1. A", "Nội dung./."), doc),
+        "t-vbhn": parse_document(page(1, "Điều 1. A", "Nội dung mới./."), vbhn),
+    }
+    ids = {c["chunk_id"] for c in build_chunks(parsed, metadata)}
+    # The check is on the amending text: the VBHN holds 22/2026, nothing holds 436/2026.
+    assert "t#amended-by-22-2026-tt-nhnn" not in ids
+    assert "t#amended-by-436-2026-nd-cp" in ids
+    # Without the VBHN in the corpus, 22/2026 gets its note again.
+    alone = {c["chunk_id"] for c in build_chunks({"t": parsed["t"]}, metadata)}
+    assert "t#amended-by-22-2026-tt-nhnn" in alone
+
+
+def test_real_chunks_mark_only_41_2025_articles_16_to_18_as_repealed():
+    if not CHUNKS_PATH.exists():
+        pytest.skip("chunks.jsonl is not built")
+    with CHUNKS_PATH.open(encoding="utf-8") as fh:
+        chunks = [json.loads(line) for line in fh]
+    noted = sorted(
+        c["chunk_id"] for c in chunks if "theo khoản 2 Điều 6 Thông tư 22/2026" in c["text"]
+    )
+    assert noted == [
+        "41-2025-tt-nhnn#d16-p1",
+        "41-2025-tt-nhnn#d16-p2",
+        "41-2025-tt-nhnn#d16-p3",
+        "41-2025-tt-nhnn#d17",
+        "41-2025-tt-nhnn#d18",
+    ]
+    assert all(c["repealed"] for c in chunks if c["chunk_id"] in noted)
+    assert not any("amended-by-22-2026" in c["chunk_id"] for c in chunks)
 
 
 # --- checks -----------------------------------------------------------------------------------

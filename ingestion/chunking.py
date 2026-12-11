@@ -16,13 +16,18 @@ Reads data/processed/parsed/{slug}.json (from ingestion.legal_parser) and data/m
 - Footnotes with no action that are not in the preamble (they quote the amending texts' final
   articles, with staged effective dates) become note chunks (`#fn{n}`). Each amended_by entry
   whose document is in the metadata but not in the corpus gets a note chunk built from the
-  metadata (`#amended-by-{slug}`).
+  metadata (`#amended-by-{slug}`), unless the corpus already holds that amending document's
+  text through a consolidated text (ingestion.metadata.text_holder).
 - Text = a breadcrumb line "{doc_id} – {title} > Chương … > Mục … > Điều …", the content with
   [^n] markers removed, then one "Ghi chú: …" line per amendment footnote in the chunk.
   "(được bãi bỏ)" becomes "(được bãi bỏ theo <document>, từ <date>)".
+- Articles listed in the document's `repealed_parts` (metadata) keep their text; every chunk of
+  such an article is flagged repealed and ends with a "Ghi chú: Điều N được bãi bỏ theo …" line,
+  also recorded in its amendments (footnote null).
 - effective_from: the latest amendment date in the chunk; an amended chunk without dates uses
   the document's effective_date; an unamended chunk of a consolidated text uses
-  base_effective_date; otherwise effective_date. Note chunks use their own date.
+  base_effective_date; otherwise effective_date. Note chunks use their own date. A repeal from
+  repealed_parts does not change effective_from: the date the text took effect.
 """
 
 from __future__ import annotations
@@ -39,7 +44,7 @@ from typing import Any
 
 from ingestion.extract import VN_TZ
 from ingestion.legal_parser import PARSED_DIR, iter_nodes
-from ingestion.metadata import ROOT, load_metadata
+from ingestion.metadata import ROOT, corpus_holds_text, load_metadata
 
 CHUNKS_PATH = ROOT / "data" / "processed" / "chunks.jsonl"
 REPORT_PATH = ROOT / "data" / "processed" / "chunk_report.json"
@@ -59,6 +64,7 @@ STATUS_VI = {
     "repealed": "hết hiệu lực",
     "not_yet_effective": "chưa có hiệu lực",
 }
+DOC_TYPE_VI = {"luat": "Luật", "nghi_dinh": "Nghị định", "thong_tu": "Thông tư"}
 
 
 def vn_date(value: Any) -> str:
@@ -120,9 +126,15 @@ def amendment_record(fn: dict[str, Any]) -> dict[str, Any]:
 
 
 class DocContext:
-    """One document's metadata, footnotes and labels."""
+    """One document's metadata, footnotes and labels. `metadata` (all entries) gives the type of
+    the document that repealed an article listed in repealed_parts."""
 
-    def __init__(self, doc: dict[str, Any], parsed: dict[str, Any]) -> None:
+    def __init__(
+        self,
+        doc: dict[str, Any],
+        parsed: dict[str, Any],
+        metadata: list[dict[str, Any]] | None = None,
+    ) -> None:
         self.doc = doc
         self.slug = doc["slug"]
         self.label = f"{doc['doc_id']} – {doc['title']}"
@@ -130,6 +142,34 @@ class DocContext:
         nodes = list(iter_nodes(parsed["tree"]))
         self.chapters = {n["number"]: n for n in nodes if n["type"] == "chapter"}
         self.articles = {n["number"]: n for n in nodes if n["type"] == "article"}
+        self.doc_types = {d["doc_id"]: d["doc_type"] for d in metadata or []}
+        self.repealed_articles = {
+            str(article): part
+            for part in doc.get("repealed_parts") or []
+            for article in part["articles"]
+        }
+
+    def repeal(self, article: str) -> dict[str, Any] | None:
+        """The repeal of an article recorded in repealed_parts, shaped like a parsed footnote (no
+        number, no text) so note_line() and amendment_record() can use it; None when the
+        article was not repealed."""
+        part = self.repealed_articles.get(str(article))
+        if part is None:
+            return None
+        source = part["repealed_by"]
+        return {
+            "number": None,
+            "article": str(article),
+            "clause": None,
+            "point": None,
+            "action": "bãi bỏ",
+            "scope": "Điều",
+            "source_doc": source,
+            "source_doc_type": DOC_TYPE_VI.get(self.doc_types.get(source, "")),
+            "source_provision": part["provision"],
+            "effective_date": iso(part["effective_date"]),
+            "text": None,
+        }
 
     def amendments(self, numbers: list[int]) -> list[dict[str, Any]]:
         found = (self.footnotes.get(n) for n in sorted(set(numbers)))
@@ -336,10 +376,11 @@ def article_chunks(
     clauses = [c for c in article["children"] if c["type"] == "clause"]
     loose = [whole_piece(ctx, c) for c in article["children"] if c["type"] == "point"]
     whole = merge([heading, intro, *(whole_piece(ctx, c) for c in article["children"])])
+    repeal = ctx.repeal(n)
 
     def make(chunk_id: str, kind: str, pieces: list[Piece], **more: Any) -> dict[str, Any]:
         content = merge(pieces)
-        return ctx.chunk(
+        record = ctx.chunk(
             chunk_id,
             kind,
             crumb,
@@ -348,6 +389,12 @@ def article_chunks(
             content.page_numbers(),
             **{**fields, **more},
         )
+        if repeal is not None:  # repealed by a later document (metadata: repealed_parts)
+            record["text"] += "\n" + note_line(repeal)
+            record["char_count"] = len(record["text"])
+            record["repealed"] = True
+            record["amendments"].append(amendment_record(repeal))
+        return record
 
     if whole.size <= ARTICLE_MAX or (not clauses and whole.size <= CLAUSE_MAX):
         return [make(f"d{n}", "article", [whole], repealed=article["repealed"])]
@@ -439,7 +486,9 @@ def footnote_note_chunk(ctx: DocContext, fn: dict[str, Any]) -> dict[str, Any]:
 def pending_amendment_chunks(
     ctx: DocContext, metadata: list[dict[str, Any]], parsed_docs: dict[str, Any]
 ) -> list[dict[str, Any]]:
-    """A note for each amending document that is in the metadata but not in the corpus."""
+    """A note for each amending document that is in the metadata but not in the corpus. The
+    check is on the amending document: none when the corpus already holds its text through a
+    consolidated text."""
     by_doc_id: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for entry in metadata:
         by_doc_id[entry["doc_id"]].append(entry)
@@ -447,6 +496,8 @@ def pending_amendment_chunks(
     for amending_id in ctx.doc.get("amended_by") or []:
         entries = by_doc_id.get(amending_id, [])
         if not entries or any(e["slug"] in parsed_docs for e in entries):
+            continue
+        if any(corpus_holds_text(e, metadata, parsed_docs) for e in entries):
             continue
         other = entries[0]
         status = STATUS_VI.get(other["status"], other["status"])
@@ -498,7 +549,7 @@ def document_chunks(
     metadata: list[dict[str, Any]],
     parsed_docs: dict[str, Any],
 ) -> list[dict[str, Any]]:
-    ctx = DocContext(doc, parsed)
+    ctx = DocContext(doc, parsed, metadata)
     chunks: list[dict[str, Any]] = []
     for article, chapter, section in walk_articles(parsed["tree"]):
         chunks += article_chunks(ctx, article, chapter, section)

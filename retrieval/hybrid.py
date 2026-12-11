@@ -33,7 +33,7 @@ from llama_index.core.embeddings import MockEmbedding
 from llama_index.core.schema import MetadataMode, NodeWithScore, QueryBundle, TextNode
 from llama_index.core.vector_stores.types import VectorStoreQuery
 
-from ingestion.metadata import load_metadata
+from ingestion.metadata import corpus_holds_text, load_metadata
 from retrieval.bm25 import BM25Index
 from retrieval.embedder import Embedder, LlamaIndexEmbedding
 from retrieval.reranker import Reranker
@@ -54,14 +54,14 @@ DEBUG_KEY = "retrieval"
 
 
 def superseded_slugs(metadata: list[dict[str, Any]], corpus_slugs: Iterable[str]) -> set[str]:
-    """Corpus documents replaced by a consolidated text (VBHN) that is also in the corpus: the
-    original it consolidates, and the amending documents it lists in `consolidates`."""
+    """Corpus documents whose text the corpus already holds through a consolidated text (VBHN):
+    the original it consolidates, and the amending documents it lists in `consolidates`."""
     corpus = set(corpus_slugs)
-    docs = [d for d in metadata if d["slug"] in corpus]
-    covered = {
-        doc_id for d in docs if d.get("consolidated") for doc_id in d.get("consolidates") or []
+    return {
+        d["slug"]
+        for d in metadata
+        if d["slug"] in corpus and corpus_holds_text(d, metadata, corpus)
     }
-    return {d["slug"] for d in docs if not d.get("consolidated") and d["doc_id"] in covered}
 
 
 def is_note(meta: dict[str, Any]) -> bool:

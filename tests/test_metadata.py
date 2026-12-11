@@ -6,9 +6,12 @@ import pytest
 from ingestion.metadata import (
     METADATA_PATH,
     REQUIRED_FIELDS,
+    corpus_holds_text,
     is_allowed_url,
     load_metadata,
+    raw_corpus_slugs,
     slugify_doc_id,
+    text_holder,
     validate_documents,
     validate_entry,
 )
@@ -168,6 +171,90 @@ def test_consolidated_texts_in_metadata_have_base_effective_date(docs):
 def test_duplicate_slugs_are_reported():
     errors = validate_documents([copy.deepcopy(GOOD), copy.deepcopy(GOOD)])
     assert any("duplicate slug" in e for e in errors)
+
+
+# --- repealed_parts ---------------------------------------------------------------------------
+
+REPEAL = {
+    "articles": ["16", "17", "18"],
+    "repealed_by": "22/2026/TT-NHNN",
+    "provision": "khoản 2 Điều 6",
+    "effective_date": "2026-05-19",
+}
+
+
+def _partly_repealed(**part_changes):
+    return _with(
+        status="partially_repealed",
+        amended_by=["22/2026/TT-NHNN"],
+        repealed_parts=[{**REPEAL, **part_changes}],
+    )
+
+
+def test_repealed_parts_pass():
+    assert validate_entry(_partly_repealed()) == []
+    assert validate_entry(_with(repealed_parts=[])) == []  # empty means none
+
+
+@pytest.mark.parametrize(
+    ("changes", "fragment"),
+    [
+        ({"articles": []}, "'articles'"),
+        ({"articles": [16]}, "'articles'"),
+        ({"repealed_by": "99/2099/TT-NHNN"}, "one of amended_by"),
+        ({"provision": " "}, "'provision'"),
+        ({"effective_date": "19/05/2026"}, "'effective_date'"),
+        ({"date": "2026-05-19"}, "unknown field"),
+    ],
+)
+def test_bad_repealed_parts_are_reported(changes, fragment):
+    errors = validate_entry(_partly_repealed(**changes))
+    assert any(fragment in e for e in errors), errors
+
+
+def test_repealed_parts_need_a_repealed_status():
+    entry = _partly_repealed()
+    entry["status"] = "in_force"
+    assert any("partially_repealed or repealed" in e for e in validate_entry(entry))
+    assert any("must be a list" in e for e in validate_entry(_with(repealed_parts="16-18")))
+
+
+def test_41_2025_is_partly_repealed_by_22_2026(docs):
+    by_slug = {d["slug"]: d for d in docs}
+    amend = by_slug["41-2025-tt-nhnn"]
+    assert amend["status"] == "partially_repealed"
+    assert amend["amended_by"] == ["22/2026/TT-NHNN"]
+    assert amend["repealed_parts"] == [REPEAL]
+    later = by_slug["22-2026-tt-nhnn"]
+    assert (later["issued_date"], later["effective_date"]) == ("2026-05-19", "2026-05-19")
+    assert later["source_url"] == "" and later["sha256"] == ""
+
+
+# --- the corpus already holds a document's text -----------------------------------------------
+
+VBHN = {"doc_id": "1/2024/TT-NHNN", "slug": "1-2024-tt-nhnn-vbhn", "consolidated": True}
+VBHN["consolidates"] = ["1/2024/TT-NHNN", "2/2025/TT-NHNN"]
+ORIGINAL = {"doc_id": "1/2024/TT-NHNN", "slug": "1-2024-tt-nhnn-goc", "consolidated": False}
+AMENDING = {"doc_id": "2/2025/TT-NHNN", "slug": "2-2025-tt-nhnn", "consolidated": False}
+LATER = {"doc_id": "3/2026/TT-NHNN", "slug": "3-2026-tt-nhnn", "consolidated": False}
+FAKE = [VBHN, ORIGINAL, AMENDING, LATER]
+
+
+def test_text_holder_is_the_consolidated_text_in_the_corpus():
+    corpus = [VBHN["slug"]]
+    assert text_holder(ORIGINAL, FAKE, corpus) == VBHN["slug"]
+    assert text_holder(AMENDING, FAKE, corpus) == VBHN["slug"]  # not in the corpus itself
+    assert text_holder(LATER, FAKE, corpus) is None  # no VBHN covers it
+    assert text_holder(VBHN, FAKE, corpus) is None  # a consolidated text is the holder
+    assert not corpus_holds_text(ORIGINAL, FAKE, [ORIGINAL["slug"], AMENDING["slug"]])  # no VBHN
+
+
+def test_real_metadata_22_2026_is_held_and_436_2026_is_not(docs):
+    corpus = raw_corpus_slugs(docs)
+    assert "22-2026-tt-nhnn" not in corpus and "436-2026-nd-cp" not in corpus
+    by_slug = {d["slug"]: d for d in docs}
+    assert text_holder(by_slug["22-2026-tt-nhnn"], docs, corpus) == "40-2024-tt-nhnn-vbhn"
+    assert text_holder(by_slug["436-2026-nd-cp"], docs, corpus) is None
 
 
 @pytest.mark.parametrize(

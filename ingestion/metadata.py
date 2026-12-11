@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Iterable
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
@@ -32,9 +33,14 @@ REQUIRED_FIELDS = (
     "retrieved_at",
     "notes",
 )
-# Optional: base_effective_date, the effective date of the base text. It is required when
-# consolidated is true, because effective_date of a consolidated text (VBHN) is the date of the
-# latest amendment it includes.
+# Optional fields:
+# - base_effective_date: the effective date of the base text. Required when consolidated is true,
+#   because effective_date of a consolidated text (VBHN) is the date of the latest amendment it
+#   includes.
+# - repealed_parts: articles of this document that a later document repealed, as a list of
+#   {articles: ["16", ...], repealed_by: <doc_id in amended_by>, provision: "khoản 2 Điều 6",
+#   effective_date: YYYY-MM-DD}. The chunker marks those articles as repealed.
+REPEALED_PART_FIELDS = ("articles", "repealed_by", "provision", "effective_date")
 NON_EMPTY_FIELDS = (
     "doc_id",
     "slug",
@@ -129,6 +135,76 @@ def _is_str_list(value: Any) -> bool:
     return isinstance(value, list) and all(isinstance(item, str) and item for item in value)
 
 
+def _repealed_parts_errors(doc: dict[str, Any], label: str) -> list[str]:
+    parts = doc.get("repealed_parts")
+    if parts in (None, []):
+        return []
+    if not isinstance(parts, list):
+        return [f"{label}: repealed_parts must be a list"]
+    errors = []
+    for i, part in enumerate(parts, start=1):
+        where = f"{label}: repealed_parts[{i}]"
+        if not isinstance(part, dict):
+            errors.append(f"{where} is not a mapping")
+            continue
+        unknown = sorted(set(part) - set(REPEALED_PART_FIELDS))
+        if unknown:
+            errors.append(f"{where}: unknown field(s) {unknown}")
+        if not (_is_str_list(part.get("articles")) and part["articles"]):
+            errors.append(f"{where}: 'articles' must be a non-empty list of article numbers")
+        if part.get("repealed_by") not in (doc.get("amended_by") or []):
+            errors.append(f"{where}: 'repealed_by' must be one of amended_by")
+        provision = part.get("provision")
+        if not (isinstance(provision, str) and provision.strip()):
+            errors.append(f"{where}: 'provision' must not be empty")
+        if not _is_iso_date(part.get("effective_date")):
+            errors.append(f"{where}: 'effective_date' must be an ISO date (YYYY-MM-DD)")
+    if doc.get("status") not in ("partially_repealed", "repealed"):
+        errors.append(
+            f"{label}: a document with repealed_parts must be partially_repealed or repealed"
+        )
+    return errors
+
+
+# --- the corpus already holds a document's text ------------------------------------------------
+
+
+def text_holder(
+    doc: dict[str, Any], metadata: list[dict[str, Any]], corpus_slugs: Iterable[str]
+) -> str | None:
+    """The slug of the consolidated text (VBHN) in the corpus that already holds this document's
+    text, or None.
+
+    The corpus already holds a document's text when the document is in the `consolidates` list
+    of a consolidated text in the corpus. A consolidated text is never held: it is the holder.
+    Each caller passes its own corpus: the indexed documents, the parsed ones, or the ones with a
+    file or a download URL.
+    """
+    if doc.get("consolidated"):
+        return None
+    corpus = set(corpus_slugs)
+    for other in metadata:
+        if (
+            other.get("consolidated")
+            and other.get("slug") in corpus
+            and doc.get("doc_id") in (other.get("consolidates") or [])
+        ):
+            return other["slug"]
+    return None
+
+
+def corpus_holds_text(
+    doc: dict[str, Any], metadata: list[dict[str, Any]], corpus_slugs: Iterable[str]
+) -> bool:
+    return text_holder(doc, metadata, corpus_slugs) is not None
+
+
+def raw_corpus_slugs(docs: list[dict[str, Any]], root: Path = ROOT) -> set[str]:
+    """The corpus as the download and extract steps see it: entries with a download URL or a
+    file in data/raw/."""
+    return {d["slug"] for d in docs if d.get("source_url") or (root / d["local_path"]).exists()}
+
+
 def validate_entry(doc: Any) -> list[str]:
     """Return the problems found in one metadata entry (an empty list means it is valid)."""
     if not isinstance(doc, dict):
@@ -163,6 +239,7 @@ def validate_entry(doc: Any) -> list[str]:
         errors.append(f"{label}: base_effective_date '{base_date}' is not an ISO date (YYYY-MM-DD)")
     if doc["consolidated"] is True and base_date in (None, ""):
         errors.append(f"{label}: 'base_effective_date' is required when consolidated is true")
+    errors.extend(_repealed_parts_errors(doc, label))
 
     slug = doc["slug"]
     if not isinstance(slug, str) or not SLUG_RE.match(slug):

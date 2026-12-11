@@ -136,6 +136,8 @@ def test_docx_keeps_paragraph_and_table_order(tmp_path):
 
 def test_missing_and_legacy_files_are_reported(tmp_path):
     assert extract_document(_doc("absent", "pdf"), root=tmp_path).status == "manual download needed"
+    held = extract_document(_doc("absent", "pdf"), root=tmp_path, held_by="40-2024-tt-nhnn-vbhn")
+    assert held.status == "skipped: text held in 40-2024-tt-nhnn-vbhn"
     _raw_path(tmp_path, "old", "doc").write_bytes(b"\xd0\xcf\x11\xe0")
     report = extract_document(_doc("old", "doc"), root=tmp_path, out_dir=tmp_path / "out")
     assert report.status.startswith("skipped: legacy .doc")

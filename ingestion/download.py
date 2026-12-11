@@ -9,6 +9,10 @@ never downloaded again or modified; only their sha256 is filled in. The script f
 once, one at a time, and never retries: on a block (403, login page, CAPTCHA, wrong content) it
 saves nothing and prints the URL and the exact filename to save by hand. Exit code 1 means
 something needs manual attention.
+
+An entry without a source_url whose text the corpus already holds (it is in the `consolidates`
+list of a consolidated text that has a file or a URL; ingestion.metadata.text_holder) is
+skipped: there is nothing to download by hand.
 """
 
 from __future__ import annotations
@@ -29,7 +33,9 @@ from ingestion.metadata import (
     ROOT,
     is_allowed_url,
     load_metadata,
+    raw_corpus_slugs,
     save_metadata,
+    text_holder,
     validate_documents,
 )
 
@@ -45,7 +51,7 @@ HEAD_BYTES = 8192
 @dataclass
 class Outcome:
     slug: str
-    status: str  # "downloaded", "exists", "manual" or "changed"
+    status: str  # "downloaded", "exists", "skipped", "manual" or "changed"
     detail: str = ""
 
 
@@ -97,14 +103,22 @@ def _record_existing(doc: dict[str, Any], target: Path) -> Outcome:
     return Outcome(doc["slug"], "exists", "already in data/raw/, not downloaded again")
 
 
-def download_one(client: httpx.Client, doc: dict[str, Any], root: Path = ROOT) -> Outcome:
-    """Fetch one document if needed and update its sha256 / retrieved_at in `doc`."""
+def download_one(
+    client: httpx.Client,
+    doc: dict[str, Any],
+    root: Path = ROOT,
+    held_by: str | None = None,
+) -> Outcome:
+    """Fetch one document if needed and update its sha256 / retrieved_at in `doc`. `held_by` is
+    the consolidated text that already holds this document's text (text_holder), if any."""
     slug = doc["slug"]
     target = root / doc["local_path"]
     if target.exists():
         return _record_existing(doc, target)
 
     url = doc["source_url"]
+    if not url and held_by:
+        return Outcome(slug, "skipped", f"its text is already in the corpus through {held_by}")
     if not url:
         return Outcome(slug, "manual", "source_url is empty: no usable official file yet")
     if not is_allowed_url(url):
@@ -182,19 +196,30 @@ def main(argv: list[str] | None = None) -> int:
 
     outcomes: list[tuple[dict[str, Any], Outcome]] = []
     headers = {"User-Agent": USER_AGENT}
+    corpus = raw_corpus_slugs(docs)
     with httpx.Client(headers=headers, timeout=TIMEOUT, follow_redirects=True) as client:
         for doc in selected:
-            outcome = download_one(client, doc)
+            outcome = download_one(client, doc, held_by=text_holder(doc, docs, corpus))
             outcomes.append((doc, outcome))
             print(f"[{outcome.status:<10}] {outcome.slug:<24} {outcome.detail}")
 
     save_metadata(docs)
     print("\nUpdated sha256 / retrieved_at in data/metadata.yaml")
+    return print_summary(outcomes)
 
+
+def print_summary(outcomes: list[tuple[dict[str, Any], Outcome]]) -> int:
+    """Print the warnings, the skipped entries and the manual-download list; return the exit
+    code (1 when a file needs a manual download or changed)."""
     changed = [(d, o) for d, o in outcomes if o.status == "changed"]
     manual = [(d, o) for d, o in outcomes if o.status == "manual"]
+    skipped = [(d, o) for d, o in outcomes if o.status == "skipped"]
     for doc, outcome in changed:
         print(f"\nWARNING {doc['slug']}: {outcome.detail}")
+    if skipped:
+        print("\nSkipped, nothing to download (the corpus already holds the text):")
+        for doc, outcome in skipped:
+            print(f"- {doc['doc_id']}: {outcome.detail}")
     if manual:
         print("\nMANUAL DOWNLOAD NEEDED (no automatic retry). Save each file under the exact name,")
         print("then run this command again to fill in sha256 and retrieved_at:")

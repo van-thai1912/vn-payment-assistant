@@ -26,15 +26,40 @@ documents:
   issuer: Ngân hàng Nhà nước Việt Nam
   issued_date: '2025-11-05'
   effective_date: '2025-11-05'
-  status: in_force
+  status: partially_repealed
   consolidated: false
   consolidates: []
-  amended_by: []
+  amended_by:
+  - 22/2026/TT-NHNN
+  repealed_parts:
+  - articles:
+    - '16'
+    - '17'
+    - '18'
+    repealed_by: 22/2026/TT-NHNN
+    provision: khoản 2 Điều 6
+    effective_date: '2026-05-19'
   source_url: https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2025/11/46540/59662-1-20251581-158241-2025-tt-nhnn.pdf
   local_path: data/raw/41-2025-tt-nhnn.pdf
   sha256: b4b3f023a76a4eade34a32901c42ca612401bcc96925ef1cd3a174dfe534be2d
   retrieved_at: '2026-12-11T19:59:43+07:00'
-  notes: 'Amends 40/2024/TT-NHNN. Điều 27: effective 2025-11-05, except Điều 6 (biometric check before opening an e-wallet), Điều 12 and khoản 2-4 Điều 15, which apply from 2026-01-01. Công báo số 1581 + 1582 ngày 16-11-2025. Pages: https://congbao.chinhphu.vn/van-ban/thong-tu-so-41-2025-tt-nhnn-46540/59662.htm and https://vanban.chinhphu.vn/?pageid=27160&docid=215823 (the datafiles copy there is an image scan).'
+  notes: 'Amends 40/2024/TT-NHNN. Điều 27: effective 2025-11-05, except Điều 6 (biometric check before opening an e-wallet), Điều 12 and khoản 2-4 Điều 15, which apply from 2026-01-01. Công báo số 1581 + 1582 ngày 16-11-2025. Pages: https://congbao.chinhphu.vn/van-ban/thong-tu-so-41-2025-tt-nhnn-46540/59662.htm and https://vanban.chinhphu.vn/?pageid=27160&docid=215823 (the datafiles copy there is an image scan). Điều 16, Điều 17 and Điều 18 were repealed by khoản 2 Điều 6 of 22/2026/TT-NHNN, effective 2026-05-19 (quoted in footnote [^51] of 40-2024-tt-nhnn-vbhn); see repealed_parts.'
+- doc_id: 22/2026/TT-NHNN
+  slug: 22-2026-tt-nhnn
+  title: Thông tư sửa đổi, bổ sung một số điều của Thông tư số 40/2024/TT-NHNN quy định về hoạt động cung ứng dịch vụ trung gian thanh toán
+  doc_type: thong_tu
+  issuer: Ngân hàng Nhà nước Việt Nam
+  issued_date: '2026-05-19'
+  effective_date: '2026-05-19'
+  status: in_force
+  consolidated: false
+  consolidates: []
+  amended_by: []
+  source_url: ''
+  local_path: data/raw/22-2026-tt-nhnn.pdf
+  sha256: ''
+  retrieved_at: ''
+  notes: 'Amends 40/2024/TT-NHNN: Điều 1, 2 and 3 amend Điều 41, 42 and 43 (coordination in the licensing procedures) and Điều 4 amends khoản 4 Điều 51 (footnotes [^39]-[^41] and [^49] of 40-2024-tt-nhnn-vbhn). Khoản 2 Điều 6 repeals Điều 16, 17 and 18 of 41/2025/TT-NHNN (footnote [^51]). Dates from 76/VBHN-NHNN (40-2024-tt-nhnn-vbhn), page 1: ''Thông tư số 22/2026/TT-NHNN ngày 19 tháng 5 năm 2026 ... có hiệu lực kể từ ngày 19 tháng 5 năm 2026''; footnotes [^39]-[^41], [^49] and [^51] give the same effective date. No local file and no download, on purpose: its text is already in the corpus through the consolidated text 40-2024-tt-nhnn-vbhn, so ingestion.download skips it and no pending-amendment note is built for it.'
 - doc_id: 52/2024/NĐ-CP
   slug: 52-2024-nd-cp
   title: Nghị định quy định về thanh toán không dùng tiền mặt
