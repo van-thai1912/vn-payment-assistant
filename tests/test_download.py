@@ -113,7 +113,7 @@ def test_unofficial_url_is_not_requested(tmp_path):
 
 def test_missing_url_goes_to_manual_list(tmp_path):
     outcome = download_one(_client(lambda r: httpx.Response(500)), _doc(url=""), root=tmp_path)
-    assert outcome.status == "manual" and "no official URL" in outcome.detail
+    assert outcome.status == "manual" and "source_url is empty" in outcome.detail
 
 
 def test_existing_file_is_kept_and_hashed(tmp_path):

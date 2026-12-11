@@ -106,7 +106,7 @@ def download_one(client: httpx.Client, doc: dict[str, Any], root: Path = ROOT) -
 
     url = doc["source_url"]
     if not url:
-        return Outcome(slug, "manual", "no official URL found")
+        return Outcome(slug, "manual", "source_url is empty: no usable official file yet")
     if not is_allowed_url(url):
         return Outcome(slug, "manual", "the URL is not on an allowed official site")
 
@@ -151,7 +151,7 @@ def download_one(client: httpx.Client, doc: dict[str, Any], root: Path = ROOT) -
 
 
 def manual_instructions(doc: dict[str, Any], reason: str) -> str:
-    url = doc["source_url"] or "(none found: look on congbao.chinhphu.vn or datafiles.chinhphu.vn)"
+    url = doc["source_url"] or "(not set; see this document's notes in data/metadata.yaml)"
     return (
         f"- {doc['doc_id']}: {doc['title']}\n"
         f"    URL:     {url}\n"
