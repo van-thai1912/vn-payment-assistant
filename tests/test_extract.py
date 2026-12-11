@@ -69,6 +69,20 @@ def test_superscript_digit_after_word_becomes_footnote_marker(tmp_path):
     }
 
 
+def test_adjacent_superscript_references_become_separate_markers(tmp_path):
+    # Word writes two footnote references side by side as one superscript span "1,2".
+    path = _raw_path(tmp_path, "adjacent", "pdf")
+    pdf = pymupdf.open()
+    pdf.new_page().insert_htmlbox(
+        pymupdf.Rect(50, 50, 550, 150),
+        '<p style="font-size:12px">ve dich vu trung gian thanh toan<sup>1,2</sup>.</p>',
+    )
+    pdf.save(path)
+
+    (page_text,) = extract_pdf_pages(path)
+    assert "ve dich vu trung gian thanh toan[^1],[^2]." in page_text.splitlines()
+
+
 def test_page_number_alone_is_not_a_marker(tmp_path):
     path = _raw_path(tmp_path, "page-number", "pdf")
     pdf = pymupdf.open()

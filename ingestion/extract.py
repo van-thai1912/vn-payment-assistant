@@ -8,7 +8,8 @@ PDF text is rebuilt from PyMuPDF spans: one output line per PDF line, a blank li
 blocks, and a "<<<PAGE n>>>" line at the start of every page. Footnote reference numbers
 (digit-only spans that are superscript or clearly smaller than the text around them) become
 "[^n]", both in the body ("ví điện tử[^2]") and at the start of the footnote itself, so the
-two can be matched later. DOCX text comes from python-docx in document order. All output is
+two can be matched later. Word merges adjacent references into one span such as "1,2"; that
+becomes "[^1],[^2]". DOCX text comes from python-docx in document order. All output is
 Unicode NFC. This step does not remove headers, footers or other noise: the parser does that.
 """
 
@@ -40,12 +41,13 @@ VN_TZ = timezone(timedelta(hours=7))
 PAGE_MARKER = "<<<PAGE {n}>>>"
 TEXT_FLAGS = pymupdf.TEXTFLAGS_DICT & ~pymupdf.TEXT_PRESERVE_IMAGES
 SUPERSCRIPT_FLAG = pymupdf.TEXT_FONT_SUPERSCRIPT
-SMALL_FONT_RATIO = 0.8  # a digit span below 0.8 x the line's main font size is a marker
+SMALL_FONT_RATIO = 0.8  # a number span below 0.8 x the line's main font size is a marker
 MIN_PAGE_CHARS = 100  # fewer non-whitespace characters than this = "almost no text"
 MAX_EMPTY_RATIO = 0.5  # more than this share of near-empty pages = "likely scanned"
 
 DIEU_PREFIX = unicodedata.normalize("NFC", "Điều ")
 _DIGITS = re.compile(r"[0-9]+")
+_NUMBER_LIST = re.compile(r"[0-9]+(?:,[0-9]+)*")  # "2" or adjacent references "1,2"
 _MARKER = re.compile(r"\[\^([0-9]+)\]")
 _SPACES = re.compile(r"\s+")
 
@@ -66,8 +68,8 @@ def visible_chars(text: str) -> int:
 # --- PDF: spans -> lines -> blocks -> pages ---------------------------------------------------
 
 
-def _is_digit_span(span: dict[str, Any]) -> bool:
-    return _DIGITS.fullmatch(span["text"].strip()) is not None
+def _is_number_span(span: dict[str, Any]) -> bool:
+    return _NUMBER_LIST.fullmatch(span["text"].strip()) is not None
 
 
 def main_font_size(spans: Iterable[dict[str, Any]]) -> float | None:
@@ -83,8 +85,8 @@ def main_font_size(spans: Iterable[dict[str, Any]]) -> float | None:
 
 
 def is_footnote_marker(span: dict[str, Any], ref_size: float | None) -> bool:
-    """A digit-only span that is superscript or under 0.8 x the reference font size."""
-    if not _is_digit_span(span):
+    """A digits-only span ("2", or "1,2") that is superscript or under 0.8 x the reference size."""
+    if not _is_number_span(span):
         return False
     if span["flags"] & SUPERSCRIPT_FLAG:
         return True
@@ -97,13 +99,14 @@ def _render_span(span: dict[str, Any], ref_size: float | None) -> str:
         return text
     core = text.strip()
     start = text.index(core)
-    return f"{text[:start]}[^{core}]{text[start + len(core) :]}"
+    markers = ",".join(f"[^{number}]" for number in core.split(","))
+    return f"{text[:start]}{markers}{text[start + len(core) :]}"
 
 
 def render_line(line: dict[str, Any], block_ref: float | None) -> str:
     """Join a line's spans as they are (no added spaces); footnote numbers become [^n]."""
     spans = line["spans"]
-    ref = main_font_size(s for s in spans if not _is_digit_span(s)) or block_ref
+    ref = main_font_size(s for s in spans if not _is_number_span(s)) or block_ref
     return "".join(_render_span(span, ref) for span in spans).rstrip()
 
 
@@ -114,7 +117,7 @@ def render_page(page_dict: dict[str, Any]) -> str:
         if block.get("type", 0) != 0:
             continue
         spans = [span for line in block["lines"] for span in line["spans"]]
-        block_ref = main_font_size(s for s in spans if not _is_digit_span(s))
+        block_ref = main_font_size(s for s in spans if not _is_number_span(s))
         if block_ref is None:  # e.g. a page number alone in its block
             block_ref = main_font_size(spans)
         lines = [render_line(line, block_ref) for line in block["lines"]]
