@@ -171,7 +171,9 @@ class DocContext:
         self.footnotes = {
             fn["number"]: {
                 **fn,
-                "application_dates": parse_application_dates(fn["text"], fn["source_provision"]),
+                "application_dates": parse_application_dates(
+                    fn.get("text") or "", fn.get("source_provision")
+                ),
             }
             for fn in parsed["footnotes"]
         }
