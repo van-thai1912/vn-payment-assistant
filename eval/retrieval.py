@@ -241,7 +241,8 @@ def run_config(
         if dense:
             timings["embed"] = embed_ms[q["id"]]
         timings["total"] = sum(timings.values())
-        ranks = gold_ranks([n.node.metadata for n in nodes], q["gold"]) if q["gold"] else []
+        metas = [{**n.node.metadata, "text": n.node.text} for n in nodes]
+        ranks = gold_ranks(metas, q["gold"]) if q["gold"] else []
         records.append(
             {
                 "id": q["id"],

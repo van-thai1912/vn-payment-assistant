@@ -16,6 +16,10 @@ Relevance is judged at article level, the same way for both chunkings:
     clause);
   - a gold (N, M) matches only a window that covers (N, M);
   - appendix and note golds match a window that covers that appendix or note.
+- An appendix gold with an "evidence" phrase (copied from the appendix body) matches only the
+  chunks or windows of that appendix whose text contains the phrase, whitespace-normalized: an
+  appendix is split into parts, and only some of them hold the row the question needs. That
+  check needs the chunk text in the metadata ("text"). The other forms ignore evidence.
 
 Metrics use each gold item's rank: the rank of the first chunk that matches it, or None when
 none of the top k does.
@@ -56,8 +60,25 @@ def _text(value: Any) -> str | None:
     return None if value is None else str(value)
 
 
+def flat(text: str) -> str:
+    """Whitespace-normalized text: runs of spaces and line breaks become one space."""
+    return " ".join(text.split())
+
+
+def holds_evidence(meta: dict[str, Any], gold: dict[str, Any]) -> bool:
+    """True when the gold has no evidence phrase or the chunk text contains it."""
+    evidence = gold.get("evidence")
+    if not evidence:
+        return True
+    text = meta.get("text")
+    if text is None:
+        raise ValueError(f"matching {gold!r} by its evidence needs the chunk text")
+    return flat(evidence) in flat(text)
+
+
 def matches(meta: dict[str, Any], gold: dict[str, Any]) -> bool:
-    """Does the chunk with this metadata match the gold item?"""
+    """Does the chunk with this metadata (and, for appendix gold with evidence, text) match the
+    gold item?"""
     if meta.get("slug") != gold["slug"]:
         return False
     form = gold_form(gold)
@@ -66,7 +87,8 @@ def matches(meta: dict[str, Any], gold: dict[str, Any]) -> bool:
         if form == "note":
             return any(u.get("note") == gold["note"] for u in units)
         if form == "appendix":
-            return any(u.get("appendix") == _text(gold["appendix"]) for u in units)
+            covers = any(u.get("appendix") == _text(gold["appendix"]) for u in units)
+            return covers and holds_evidence(meta, gold)
         article, clause = _text(gold["article"]), _text(gold.get("clause"))
         return any(
             u.get("article") == article and (clause is None or u.get("clause") == clause)
@@ -75,7 +97,8 @@ def matches(meta: dict[str, Any], gold: dict[str, Any]) -> bool:
     if form == "note":
         return note_id(meta) == gold["note"]
     if form == "appendix":
-        return meta.get("kind") == "appendix" and meta.get("appendix") == _text(gold["appendix"])
+        part = meta.get("kind") == "appendix" and meta.get("appendix") == _text(gold["appendix"])
+        return part and holds_evidence(meta, gold)
     if meta.get("kind") not in ("article", "clause"):
         return False
     if meta.get("article") != _text(gold["article"]):

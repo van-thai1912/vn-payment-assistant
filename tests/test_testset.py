@@ -3,10 +3,11 @@ from collections import Counter
 
 import pytest
 
-from eval.metrics import matches
+from eval.metrics import flat, matches
 from eval.retrieval import QUESTION_TYPES, TESTSET_PATH, load_questions, validate_question
 from eval.review import coverage
 from ingestion.build_index import CHUNKS_PATH
+from ingestion.chunking_baseline import OVERLAP
 
 FIXED_PATH = CHUNKS_PATH.with_name("chunks_fixed.jsonl")
 
@@ -128,3 +129,39 @@ def test_every_evidence_phrase_is_in_a_matching_chunk():
             phrase = " ".join(item["evidence"].split())
             found = [c for c in chunks if matches(c, item) and phrase in flat[c["chunk_id"]]]
             assert found, (question["id"], item)
+
+
+def _without_added_notes(chunk):
+    """The chunk text without its breadcrumb and the note lines the chunker adds (one per
+    amendment record, at the end)."""
+    lines = chunk["text"].split("\n")[1:]
+    added = len(chunk["amendments"])
+    return "\n".join(lines[: len(lines) - added] if added else lines)
+
+
+def test_appendix_evidence_comes_from_the_body_and_fits_a_fixed_window():
+    """Appendix gold is matched on its evidence phrase: the phrase must come from the appendix
+    body (fixed windows have no note lines) and be shorter than the window overlap, so that some
+    window holds it whole."""
+    if not (CHUNKS_PATH.exists() and FIXED_PATH.exists()):
+        pytest.skip("chunks are not built")
+    with CHUNKS_PATH.open(encoding="utf-8") as fh:
+        chunks = [json.loads(line) for line in fh]
+    with FIXED_PATH.open(encoding="utf-8") as fh:
+        windows = [json.loads(line) for line in fh]
+    items = [
+        (q["id"], g) for q in load_questions(TESTSET_PATH) for g in q["gold"] if g.get("appendix")
+    ]
+    assert items
+    for qid, item in items:
+        phrase = flat(item["evidence"])
+        assert len(phrase) < OVERLAP, (qid, item)
+        parts = [
+            c
+            for c in chunks
+            if c["slug"] == item["slug"]
+            and c["kind"] == "appendix"
+            and c["appendix"] == item["appendix"]
+        ]
+        assert any(phrase in flat(_without_added_notes(c)) for c in parts), (qid, item)
+        assert any(phrase in flat(w["text"]) for w in windows if matches(w, item)), (qid, item)

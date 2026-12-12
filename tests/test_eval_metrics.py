@@ -82,6 +82,39 @@ def test_fixed_window_appendix_and_note_matching():
     assert not matches(window({"article": "18", "clause": None}), {"slug": S, "note": "fn18"})
 
 
+# --- appendix gold matched on its evidence phrase ------------------------------------------------
+
+TYPE_C = {
+    "slug": S,
+    "appendix": "02",
+    "evidence": "Giao dịch loại C - OTP gửi qua SMS/Voice",
+}
+
+
+def test_appendix_gold_with_evidence_matches_only_parts_holding_the_phrase():
+    holds = {
+        **chunk("appendix", appendix="02"),
+        "text": "PL > Phụ lục 02\nGiao dịch\nloại C -\nOTP gửi qua SMS/Voice",
+    }
+    other = {**chunk("appendix", appendix="02"), "text": "PL > Phụ lục 02\nGiao dịch loại D - FIDO"}
+    assert matches(holds, TYPE_C)  # whitespace and line breaks do not matter
+    assert not matches(other, TYPE_C)  # another part of the same appendix
+    assert matches(other, {"slug": S, "appendix": "02"})  # no evidence: any part, as before
+    wrong = {**chunk("appendix", appendix="01"), "text": holds["text"]}
+    assert not matches(wrong, TYPE_C)
+    in_window = {
+        **window({"appendix": "02"}),
+        "text": "… Giao dịch loại C -  OTP gửi qua\nSMS/Voice …",
+    }
+    assert matches(in_window, TYPE_C)
+    assert not matches({**window({"appendix": "02"}), "text": "Giao dịch loại B"}, TYPE_C)
+    with pytest.raises(ValueError, match="needs the chunk text"):
+        matches(chunk("appendix", appendix="02"), TYPE_C)
+    # article, clause and note gold ignore evidence
+    k2 = chunk("clause", "26", "2")
+    assert matches(k2, {**CLAUSE_26_2, "evidence": "not in any text"})
+
+
 # --- ranks and metrics --------------------------------------------------------------------------
 
 
