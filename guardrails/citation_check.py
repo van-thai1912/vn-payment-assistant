@@ -130,6 +130,12 @@ def _flat(text: str) -> str:
     return " ".join(normalize_index_text(text).split())
 
 
+def quote_found(quote: str | None, text: str) -> bool:
+    """Is the quote in the chunk text, both normalized as the index normalizes text?"""
+    wanted = normalize_quote(quote or "")
+    return bool(wanted) and wanted in _flat(text)
+
+
 _OWN_HEADING = re.compile(r"^\s*(?:điều\s+\d+[a-zđ]?|phụ\s+lục\s+\d+)\s*\.?", re.IGNORECASE)
 
 
@@ -219,8 +225,7 @@ def check_citations(answer: str, citations: Sequence[Any], context: Sequence[Any
                 )
             )
             continue
-        wanted = normalize_quote(quote or "")
-        if wanted and wanted in _flat(by_n[cid].text):
+        if quote_found(quote, by_n[cid].text):
             stats["quotes_found"] += 1
             continue
         issues.append(

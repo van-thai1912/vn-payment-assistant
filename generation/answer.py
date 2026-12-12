@@ -1,0 +1,547 @@
+"""Answer step: retrieval, the gate, the answer call, the checks and at most one repair call.
+
+answer_question(question, mode=None) -> AnswerResult is the function the demo calls. Steps:
+1. the query step (generation.query): diacritics, abbreviations and the mode (a given mode wins);
+2. hybrid_noaccent retrieval of the top 8 chunks in that mode, on the restored query. The reranker
+   runs only with rerank=True (top 10 at max_length 512; slow on a laptop CPU);
+3. the gate: when the dense top-1 cosine is below GATE_THRESHOLD, a fixed refusal and no answer
+   call. gate=False skips the refusal but still records the decision (the evaluation does this);
+4. the answer call (role "answer"): AnswerOutput {answer with [n] markers, citations {id, quote},
+   answerability full/partial/none};
+5. the citation and number checks (guardrails). When they fail on an answer that is not a refusal,
+   one repair call gets the same context plus the problems, and the checks run again.
+
+Statuses: answered; refused_by_gate; refused_by_model (answerability "none"); repaired (the checks
+failed, then passed after the repair); failed_checks (still failing after the repair: the answer is
+returned with its checks); error (the answer call failed). The source list under the answer is
+built by code from chunk metadata, never by the model.
+
+Usage:
+    uv run python -m generation.answer "câu hỏi" [--mode current|all] [--json] [--no-gate]
+        [--rerank] [--answer-effort low|medium] [--device auto]
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import threading
+import time
+from collections.abc import Callable, Sequence
+from dataclasses import asdict, dataclass, field
+from datetime import date
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field
+
+from generation.llm import RequestLimiter, make_chat_model, structured_call
+from generation.prompts import (
+    ERROR_TEXT,
+    GATE_REFUSAL_TEXT,
+    ContextChunk,
+    answer_messages,
+    document_label,
+    provision_label,
+    render_context,
+    repair_messages,
+)
+from generation.query import QueryCache, QueryResult, rewrite_query
+from generation.usage import UsageRecorder, run_id
+from guardrails.citation_check import CheckReport, check_citations, parse_markers, quote_found
+from guardrails.number_check import check_numbers
+from retrieval.hybrid import MODES, HybridRetriever
+from retrieval.runtime import now_vn
+
+TOP_K = 8
+RERANK_TOP = 10
+RERANK_MAX_LENGTH = 512
+MAX_PROBLEMS = 20  # problems listed in the repair prompt
+# Calibrated on test set v1 (eval/gate_calibration.py); None switches the gate off.
+GATE_THRESHOLD: float | None = None
+STATUSES = (
+    "answered",
+    "refused_by_gate",
+    "refused_by_model",
+    "repaired",
+    "failed_checks",
+    "error",
+)
+
+
+class Citation(BaseModel):
+    id: int = Field(description="The number n of the context chunk the quote comes from")
+    quote: str = Field(description="A sentence or short phrase copied word for word from chunk n")
+
+
+class AnswerOutput(BaseModel):
+    answer: str = Field(description="The answer in Vietnamese, with [n] after each claim")
+    citations: list[Citation] = Field(description="One or more word-for-word quotes per chunk")
+    answerability: Literal["full", "partial", "none"]
+
+
+@dataclass
+class Source:
+    n: int
+    chunk_id: str
+    document: str
+    provision: str
+    status: str
+    effective_from: str | None
+    url: str | None
+
+    @property
+    def label(self) -> str:
+        return f"[{self.n}] {self.document}, {self.provision}"
+
+
+@dataclass
+class Checks:
+    citations: CheckReport
+    numbers: CheckReport
+
+    @property
+    def passed(self) -> bool:
+        return self.citations.passed and self.numbers.passed
+
+    def problems(self) -> list[str]:
+        return [issue.message for issue in self.citations.issues + self.numbers.issues]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "passed": self.passed,
+            "citations": self.citations.to_dict(),
+            "numbers": self.numbers.to_dict(),
+        }
+
+
+def check_answer(
+    output: AnswerOutput,
+    context: Sequence[ContextChunk],
+    question_texts: Sequence[str],
+    today: date,
+) -> Checks:
+    return Checks(
+        check_citations(output.answer, output.citations, context),
+        check_numbers(output.answer, context, question_texts, today),
+    )
+
+
+@dataclass
+class AnswerResult:
+    question: str
+    mode: str
+    status: str
+    answer: str
+    answerability: str | None
+    sources: list[Source] = field(default_factory=list)
+    citations: list[dict[str, Any]] = field(default_factory=list)
+    checks: dict[str, Any] = field(default_factory=dict)  # {"first": ..., "final": ...}
+    gate: dict[str, Any] = field(default_factory=dict)
+    query: dict[str, Any] = field(default_factory=dict)
+    context: list[dict[str, Any]] = field(default_factory=list)
+    retrieval: dict[str, Any] = field(default_factory=dict)
+    timings_ms: dict[str, float] = field(default_factory=dict)
+    usage: dict[str, Any] = field(default_factory=dict)
+    outputs: dict[str, Any] = field(default_factory=dict)  # parsed model outputs, first and repair
+    error: str | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+def _ms(start: float) -> float:
+    return round((time.perf_counter() - start) * 1000.0, 1)
+
+
+def build_sources(output: AnswerOutput, context: Sequence[ContextChunk]) -> list[Source]:
+    """The chunks the answer cites, in order of first citation, labelled from their metadata."""
+    by_n = {chunk.n: chunk for chunk in context}
+    order = [n for n in parse_markers(output.answer) if n in by_n]
+    order += [c.id for c in output.citations if c.id in by_n]
+    sources = []
+    for n in dict.fromkeys(order):
+        chunk = by_n[n]
+        meta = chunk.meta
+        sources.append(
+            Source(
+                n=n,
+                chunk_id=chunk.chunk_id,
+                document=document_label(meta),
+                provision=provision_label(meta, chunk.text),
+                status=chunk.status,
+                effective_from=meta.get("effective_from"),
+                url=meta.get("source_url"),
+            )
+        )
+    return sources
+
+
+def _citations(output: AnswerOutput, context: Sequence[ContextChunk]) -> list[dict[str, Any]]:
+    by_n = {chunk.n: chunk for chunk in context}
+    return [
+        {
+            "id": c.id,
+            "quote": c.quote,
+            "found": c.id in by_n and quote_found(c.quote, by_n[c.id].text),
+        }
+        for c in output.citations
+    ]
+
+
+class AnswerPipeline:
+    """Loaded resources (index, embedder, chat models, query cache) shared by every question."""
+
+    def __init__(
+        self,
+        index: Any,
+        embedder: Any,
+        *,
+        metadata: Sequence[dict[str, Any]],
+        chat_factory: Callable[..., Any] = make_chat_model,
+        query_cache: QueryCache | None = None,
+        gate_threshold: float | None = GATE_THRESHOLD,
+        top_k: int = TOP_K,
+        rerank: bool = False,
+        reranker: Any = None,
+        answer_effort: str | None = None,
+        recorder: UsageRecorder | None = None,
+        limiter: RequestLimiter | None = None,
+        today: date | None = None,
+        call_options: dict[str, Any] | None = None,
+    ) -> None:
+        if rerank and reranker is None:
+            raise ValueError("rerank=True needs a reranker")
+        self.index = index
+        self.embedder = embedder
+        self.metadata = list(metadata)
+        self.source_urls = {d["slug"]: d.get("source_url") or None for d in self.metadata}
+        self.query_chat = chat_factory("query")
+        self.answer_chat = (
+            chat_factory("answer", effort=answer_effort)
+            if answer_effort
+            else chat_factory("answer")
+        )
+        self.answer_effort = answer_effort
+        self.query_cache = query_cache
+        self.gate_threshold = gate_threshold
+        self.top_k = top_k
+        self.rerank = rerank
+        self.reranker = reranker
+        self.recorder = recorder or UsageRecorder(run_id("answer"))
+        self.limiter = limiter
+        self.today = today
+        self.call_options = call_options or {}
+        self._retrieval_lock = threading.Lock()
+
+    def settings(self) -> dict[str, Any]:
+        return {
+            "retrieval": "hybrid_noaccent" + ("+rerank" if self.rerank else ""),
+            "top_k": self.top_k,
+            "rerank": self.rerank,
+            "rerank_top": RERANK_TOP if self.rerank else None,
+            "rerank_max_length": RERANK_MAX_LENGTH if self.rerank else None,
+            "gate_threshold": self.gate_threshold,
+            "answer_effort": self.answer_effort,
+            "max_problems_in_repair": MAX_PROBLEMS,
+        }
+
+    # --- steps --------------------------------------------------------------------------------
+
+    def retrieve(self, query: str, mode: str) -> tuple[list[tuple[dict, str]], dict[str, Any]]:
+        retriever = HybridRetriever(
+            self.index,
+            self.embedder,
+            self.reranker,
+            mode=mode,
+            k=self.top_k,
+            use_reranker=self.rerank,
+            accent_insensitive=True,
+            bm25_tokenizer="syllable",
+            rerank_top=RERANK_TOP if self.rerank else None,
+            rerank_max_length=RERANK_MAX_LENGTH if self.rerank else None,
+        )
+        with self._retrieval_lock:
+            nodes = retriever.retrieve(query)
+            trace = retriever.last_trace
+        assert trace is not None
+        chunks = []
+        for node in nodes:
+            meta = {k: v for k, v in node.node.metadata.items() if k != "retrieval"}
+            meta["source_url"] = self.source_urls.get(meta.get("slug") or "")
+            chunks.append((meta, node.node.text))
+        top_id, top_score = trace.dense[0] if trace.dense else (None, None)
+        info = {
+            "mode": mode,
+            "k": self.top_k,
+            "bm25_index": trace.bm25_index,
+            "candidates": len(trace.fused),
+            "dense_top1_chunk": top_id,
+            "dense_top1_cosine": round(float(top_score), 4) if top_score is not None else None,
+            "timings_ms": {k: round(v, 1) for k, v in trace.timings_ms.items()},
+        }
+        return chunks, info
+
+    def _call(self, messages: list[Any], stage: str, recorder: UsageRecorder):
+        return structured_call(
+            self.answer_chat,
+            AnswerOutput,
+            messages,
+            recorder=recorder,
+            stage=stage,
+            role="answer",
+            limiter=self.limiter,
+            **self.call_options,
+        )
+
+    def answer(self, question: str, mode: str | None = None, gate: bool = True) -> AnswerResult:
+        if mode is not None and mode not in MODES:
+            raise ValueError(f"mode must be one of {MODES}, not {mode!r}")
+        started = time.perf_counter()
+        today = self.today or now_vn().date()
+        recorder = self.recorder.child()
+        timings: dict[str, float] = {}
+
+        step = time.perf_counter()
+        query: QueryResult = rewrite_query(
+            question,
+            self.query_chat,
+            cache=self.query_cache,
+            recorder=recorder,
+            today=today,
+            limiter=self.limiter,
+            **self.call_options,
+        )
+        timings["query"] = _ms(step)
+        used_mode = mode or query.mode
+
+        step = time.perf_counter()
+        chunks, retrieval = self.retrieve(query.query, used_mode)
+        timings["retrieve"] = _ms(step)
+        context = render_context(chunks, self.metadata, today)
+        top1 = retrieval["dense_top1_cosine"]
+        would_refuse = self.gate_threshold is not None and (
+            top1 is None or top1 < self.gate_threshold
+        )
+        gate_info = {
+            "threshold": self.gate_threshold,
+            "top1_cosine": top1,
+            "top1_chunk": retrieval["dense_top1_chunk"],
+            "would_refuse": would_refuse,
+            "applied": gate,
+        }
+        result = AnswerResult(
+            question=question,
+            mode=used_mode,
+            status="answered",
+            answer="",
+            answerability=None,
+            gate=gate_info,
+            query=query.to_dict(),
+            context=[{"n": c.n, "chunk_id": c.chunk_id, "text": c.text} for c in context],
+            retrieval=retrieval,
+            timings_ms=timings,
+        )
+        if gate and would_refuse:
+            result.status = "refused_by_gate"
+            result.answer = GATE_REFUSAL_TEXT
+            result.answerability = "none"
+            return self._finish(result, recorder, started)
+
+        question_texts = [question, query.query]
+        step = time.perf_counter()
+        messages = answer_messages(question, query.query, context, today)
+        first = self._call(messages, "answer", recorder)
+        timings["answer"] = _ms(step)
+        if not isinstance(first.parsed, AnswerOutput):
+            result.status = "error"
+            result.answer = ERROR_TEXT
+            result.error = first.error
+            result.outputs = {"first": None, "first_raw_text": first.raw_text}
+            return self._finish(result, recorder, started)
+
+        output: AnswerOutput = first.parsed
+        step = time.perf_counter()
+        checks = check_answer(output, context, question_texts, today)
+        timings["checks"] = _ms(step)
+        result.outputs = {"first": output.model_dump(), "repair": None}
+        result.checks = {"first": checks.to_dict(), "final": checks.to_dict()}
+        status = "answered"
+        if output.answerability == "none":
+            status = "refused_by_model"
+        elif not checks.passed:
+            step = time.perf_counter()
+            messages = repair_messages(
+                question,
+                query.query,
+                context,
+                today,
+                output.model_dump(),
+                checks.problems()[:MAX_PROBLEMS],
+            )
+            repair = self._call(messages, "repair", recorder)
+            timings["repair"] = _ms(step)
+            if isinstance(repair.parsed, AnswerOutput):
+                output = repair.parsed
+                step = time.perf_counter()
+                checks = check_answer(output, context, question_texts, today)
+                timings["checks"] += _ms(step)
+                result.outputs["repair"] = output.model_dump()
+                result.checks["final"] = checks.to_dict()
+                if output.answerability == "none":
+                    status = "refused_by_model"
+                else:
+                    status = "repaired" if checks.passed else "failed_checks"
+            else:
+                status = "failed_checks"
+                result.error = f"repair failed: {repair.error}"
+                result.outputs["repair_raw_text"] = repair.raw_text
+        result.status = status
+        result.answer = output.answer
+        result.answerability = output.answerability
+        result.sources = build_sources(output, context)
+        result.citations = _citations(output, context)
+        return self._finish(result, recorder, started)
+
+    def _finish(
+        self, result: AnswerResult, recorder: UsageRecorder, started: float
+    ) -> AnswerResult:
+        result.timings_ms["total"] = _ms(started)
+        result.usage = recorder.summary()
+        return result
+
+
+# --- default pipeline for the demo and the CLI -------------------------------------------------
+
+
+def load_pipeline(
+    device: str = "auto",
+    *,
+    rerank: bool = False,
+    answer_effort: str | None = None,
+    gate_threshold: float | None = GATE_THRESHOLD,
+    run: str = "answer",
+    limiter: RequestLimiter | None = None,
+) -> AnswerPipeline:
+    """Load the structured index, bge-m3 (and the reranker when asked) and the chat models."""
+    from ingestion.metadata import load_metadata
+    from retrieval.embedder import Embedder
+    from retrieval.hybrid import RetrievalIndex
+    from retrieval.reranker import Reranker
+
+    metadata = load_metadata()
+    embedder = Embedder(device=device)
+    index = RetrievalIndex.load("structured", metadata=metadata, embedder=embedder)
+    reranker = Reranker(device=device) if rerank else None
+    return AnswerPipeline(
+        index,
+        embedder,
+        metadata=metadata,
+        query_cache=QueryCache(),
+        gate_threshold=gate_threshold,
+        rerank=rerank,
+        reranker=reranker,
+        answer_effort=answer_effort,
+        recorder=UsageRecorder(run_id(run)),
+        limiter=limiter,
+    )
+
+
+_DEFAULT: AnswerPipeline | None = None
+_DEFAULT_LOCK = threading.Lock()
+
+
+def default_pipeline() -> AnswerPipeline:
+    global _DEFAULT
+    with _DEFAULT_LOCK:
+        if _DEFAULT is None:
+            _DEFAULT = load_pipeline(run="demo")
+        return _DEFAULT
+
+
+def answer_question(question: str, mode: str | None = None, **kwargs: Any) -> AnswerResult:
+    """Answer one question with the default pipeline (loaded on first use)."""
+    return default_pipeline().answer(question, mode=mode, **kwargs)
+
+
+# --- CLI --------------------------------------------------------------------------------------
+
+
+def _check_line(checks: dict[str, Any]) -> str:
+    c, n = checks["citations"]["stats"], checks["numbers"]["stats"]
+    parts = [
+        f"quotes {c['quotes_found']}/{c['citations']}",
+        f"markers in range {c['markers_in_range']}/{c['markers']}",
+        f"sentences with a marker {c['sentences_with_marker']}/{c['sentences_needing_marker']}",
+        f"references {c['references_consistent']}/{c['references']}",
+        f"numbers {n['numbers_supported']}/{n['numbers']}",
+    ]
+    verdict = "passed" if checks["passed"] else "FAILED"
+    return f"{verdict}: " + ", ".join(parts)
+
+
+def format_result(result: AnswerResult) -> str:
+    q = result.query
+    lines = [
+        f"=== {result.question}",
+        f"query step ({q['source']}): {q['query']} | mode {result.mode}",
+    ]
+    gate = result.gate
+    if gate.get("threshold") is not None:
+        verdict = "would refuse" if gate["would_refuse"] else "passes"
+        lines.append(
+            f"gate: dense top-1 cosine {gate['top1_cosine']} vs {gate['threshold']} -> {verdict}"
+            + ("" if gate["applied"] else " (gate off)")
+        )
+    else:
+        lines.append(f"gate: not calibrated (dense top-1 cosine {gate.get('top1_cosine')})")
+    lines += [f"status: {result.status} | answerability: {result.answerability}", "", result.answer]
+    if result.sources:
+        lines += ["", "Nguồn:"]
+        for s in result.sources:
+            lines.append(f"{s.label} ({s.status})")
+    if result.checks:
+        lines += ["", f"checks, first pass: {_check_line(result.checks['first'])}"]
+        if result.outputs.get("repair") is not None:
+            lines.append(f"checks, after repair: {_check_line(result.checks['final'])}")
+        for name in ("citations", "numbers"):
+            for issue in result.checks["final"][name]["issues"]:
+                lines.append(f"  - {issue['rule']}: {issue['message']}")
+    if result.error:
+        lines.append(f"error: {result.error}")
+    timings = " | ".join(f"{k} {v:,.0f}" for k, v in result.timings_ms.items())
+    u = result.usage
+    lines += [
+        "",
+        f"timings (ms): {timings}",
+        f"usage: {u.get('calls', 0)} calls, {u.get('input_tokens', 0):,} input and"
+        f" {u.get('output_tokens', 0):,} output tokens, ${u.get('cost_usd', 0.0):.5f}",
+    ]
+    return "\n".join(lines)
+
+
+def main(argv: list[str] | None = None) -> int:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+    parser = argparse.ArgumentParser(description="Answer one question with citations")
+    parser.add_argument("question")
+    parser.add_argument("--mode", choices=MODES, default=None, help="override the query step")
+    parser.add_argument("--json", action="store_true", help="print the whole result as JSON")
+    parser.add_argument("--no-gate", action="store_true", help="answer even below the gate")
+    parser.add_argument("--rerank", action="store_true", help="rerank the top 10 (slow on CPU)")
+    parser.add_argument("--answer-effort", choices=("low", "medium", "high"), default=None)
+    parser.add_argument("--device", default="auto")
+    args = parser.parse_args(argv)
+    pipeline = load_pipeline(
+        args.device, rerank=args.rerank, answer_effort=args.answer_effort, run="cli"
+    )
+    result = pipeline.answer(args.question, mode=args.mode, gate=not args.no_gate)
+    if args.json:
+        print(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
+    else:
+        print(format_result(result))
+    return 0 if result.status != "error" else 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

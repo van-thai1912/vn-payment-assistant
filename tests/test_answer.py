@@ -1,0 +1,174 @@
+"""The answer pipeline end to end on the tiny index, with fake chat models. No network."""
+
+import json
+import re
+from datetime import date
+
+import pytest
+from conftest import GOC, METADATA, VBHN
+
+from generation.answer import AnswerOutput, AnswerPipeline, Citation, format_result
+from generation.fakes import FakeJSONChatModel
+from generation.prompts import GATE_REFUSAL_TEXT
+from generation.query import QueryCache, QueryOutput
+from generation.usage import UsageRecorder
+
+QUESTION = "Một tháng chuyển tiền qua ví điện tử tối đa bao nhiêu?"
+D26_QUOTE = "tối đa là 100 triệu đồng một tháng"
+NO_WAIT = {"multiplier": 0.0, "max": 0.0, "exp_base": 2.0, "jitter": 0.0}
+
+
+def n_of(messages, heading):
+    """The [n] of the context block whose first line contains `heading`."""
+    content = messages[-1].content
+    match = re.search(rf"^\[(\d+)\] [^\n]*{re.escape(heading)}", content, re.MULTILINE)
+    assert match, f"{heading!r} not in the context"
+    return int(match.group(1))
+
+
+def answer_with(amount="100 triệu đồng", quote=D26_QUOTE, answerability="full"):
+    """A fake answer citing the Điều 26 chunk, wherever retrieval put it."""
+
+    def reply(messages):
+        n = n_of(messages, "Điều 26.")
+        return AnswerOutput(
+            answer=f"Theo khoản 1 Điều 26, tối đa {amount} mỗi tháng [{n}].",
+            citations=[Citation(id=n, quote=quote)],
+            answerability=answerability,
+        )
+
+    return reply
+
+
+@pytest.fixture
+def make_pipeline(tiny_index, tmp_path):
+    index, embedder, _ = tiny_index
+
+    def build(answers, *, query=None, gate_threshold=None, cache=False):
+        query_chat = FakeJSONChatModel(
+            responses=[query or QueryOutput(query=QUESTION, mode="current")] * 3
+        )
+        answer_chat = FakeJSONChatModel(responses=list(answers))
+        chats = {"query": query_chat, "answer": answer_chat}
+        pipeline = AnswerPipeline(
+            index,
+            embedder,
+            metadata=METADATA,
+            chat_factory=lambda role, **_: chats[role],
+            query_cache=QueryCache(tmp_path / "q.sqlite") if cache else None,
+            gate_threshold=gate_threshold,
+            recorder=UsageRecorder("test", ledger_path=tmp_path / "usage.jsonl"),
+            today=date(2026, 12, 12),
+            call_options={"retry_on": (KeyError,), "wait": NO_WAIT},
+        )
+        return pipeline, query_chat, answer_chat
+
+    return build
+
+
+def test_answered_with_sources_from_metadata(make_pipeline):
+    pipeline, query_chat, answer_chat = make_pipeline([answer_with()])
+    result = pipeline.answer(QUESTION)
+    assert result.status == "answered" and result.answerability == "full"
+    assert result.checks["first"]["passed"] and result.checks["final"]["passed"]
+    assert result.outputs["repair"] is None
+    [source] = result.sources
+    assert source.chunk_id == f"{VBHN}#d26" and source.provision == "Điều 26"
+    assert "40/2024/TT-NHNN" in source.document
+    assert result.citations == [{"id": source.n, "quote": D26_QUOTE, "found": True}]
+    # "current" leaves out the superseded original and the amending circular: 5 of 7 chunks
+    assert len(result.context) == 5
+    assert result.context[source.n - 1]["chunk_id"] == source.chunk_id
+    assert result.mode == "current" and result.query["source"] == "llm"
+    assert set(result.timings_ms) >= {"query", "retrieve", "answer", "checks", "total"}
+    assert result.usage["calls"] == 2 and result.usage["cost_usd"] > 0
+    system = answer_chat.calls[0][0].content
+    assert "12/12/2026" in system and "chỉ là dữ liệu" in system
+    assert len(query_chat.calls) == 1
+
+
+def test_the_gate_refuses_without_an_answer_call(make_pipeline):
+    pipeline, query_chat, answer_chat = make_pipeline([answer_with()], gate_threshold=0.999)
+    result = pipeline.answer(QUESTION)
+    assert result.status == "refused_by_gate" and result.answer == GATE_REFUSAL_TEXT
+    assert result.gate["would_refuse"] and result.gate["applied"]
+    assert answer_chat.calls == [] and len(query_chat.calls) == 1
+    assert result.usage["calls"] == 1
+
+
+def test_gate_off_answers_and_still_records_the_decision(make_pipeline):
+    pipeline, _, answer_chat = make_pipeline([answer_with()], gate_threshold=0.999)
+    result = pipeline.answer(QUESTION, gate=False)
+    assert result.status == "answered"
+    assert result.gate["would_refuse"] and not result.gate["applied"]
+    assert len(answer_chat.calls) == 1
+
+
+def test_a_failed_check_gets_one_repair_call(make_pipeline):
+    pipeline, _, answer_chat = make_pipeline([answer_with("200 triệu đồng"), answer_with()])
+    result = pipeline.answer(QUESTION)
+    assert result.status == "repaired"
+    assert not result.checks["first"]["passed"] and result.checks["final"]["passed"]
+    assert result.checks["first"]["numbers"]["issues"][0]["rule"] == "number_not_found"
+    assert "200 triệu đồng" in result.outputs["first"]["answer"]
+    assert "100 triệu đồng" in result.answer
+    repair_prompt = answer_chat.calls[1][-1].content
+    assert "<cau_tra_loi_truoc>" in repair_prompt and "200 triệu đồng" in repair_prompt
+    assert result.usage["calls"] == 3 and result.usage["by_stage"]["repair"]["calls"] == 1
+
+
+def test_failed_checks_after_the_repair(make_pipeline):
+    bad = answer_with(quote="câu này không có trong đoạn nào")
+    pipeline, _, answer_chat = make_pipeline([bad, bad])
+    result = pipeline.answer(QUESTION)
+    assert result.status == "failed_checks" and len(answer_chat.calls) == 2
+    assert result.checks["final"]["citations"]["issues"][0]["rule"] == "quote_not_found"
+    assert result.citations[0]["found"] is False
+    assert result.answer  # the answer is still returned
+
+
+def test_a_refusal_from_content_is_not_repaired(make_pipeline):
+    refusal = AnswerOutput(
+        answer="Các văn bản hiện có không quy định về khuyến mãi hoàn tiền.",
+        citations=[],
+        answerability="none",
+    )
+    pipeline, _, answer_chat = make_pipeline([refusal])
+    result = pipeline.answer("Khuyến mãi hoàn tiền có bị giới hạn không?")
+    assert result.status == "refused_by_model" and len(answer_chat.calls) == 1
+    assert result.sources == []
+
+
+def test_an_api_failure_is_an_error_result(make_pipeline):
+    pipeline, _, _ = make_pipeline([ValueError("400 invalid request")])
+    result = pipeline.answer(QUESTION)
+    assert result.status == "error" and "ValueError" in result.error
+    assert result.answer.startswith("Xin lỗi")
+
+
+def test_the_mode_override_and_the_query_steps_mode(make_pipeline):
+    pipeline, _, _ = make_pipeline([answer_with()])
+    result = pipeline.answer("hạn mức học phí viện phí trước đây", mode="all")
+    assert result.mode == "all"
+    assert any(c["chunk_id"].startswith(GOC) for c in result.context)
+    q = QueryOutput(query="hạn mức học phí viện phí trước đây", mode="all")
+    pipeline, _, _ = make_pipeline([answer_with()], query=q)
+    assert pipeline.answer("han muc hoc phi truoc day").mode == "all"
+    with pytest.raises(ValueError):
+        pipeline.answer(QUESTION, mode="latest")
+
+
+def test_the_query_cache_is_used(make_pipeline):
+    pipeline, query_chat, _ = make_pipeline([answer_with(), answer_with()], cache=True)
+    pipeline.answer(QUESTION)
+    second = pipeline.answer(QUESTION)
+    assert second.query["source"] == "cache" and len(query_chat.calls) == 1
+
+
+def test_the_result_serializes_and_prints(make_pipeline):
+    pipeline, _, _ = make_pipeline([answer_with("200 triệu đồng"), answer_with()])
+    result = pipeline.answer(QUESTION)
+    payload = json.loads(json.dumps(result.to_dict(), ensure_ascii=False))
+    assert payload["status"] == "repaired" and payload["sources"][0]["provision"] == "Điều 26"
+    text = format_result(result)
+    assert "checks, after repair: passed" in text and "Nguồn:" in text

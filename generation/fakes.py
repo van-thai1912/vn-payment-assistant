@@ -3,7 +3,8 @@
 FakeJSONChatModel answers each call with the next queued item:
 - a pydantic object or a dict: its JSON as the message text;
 - a string: that text as is;
-- an exception instance: raised (for retries and fallbacks).
+- an exception instance: raised (for retries and fallbacks);
+- a callable: called with the messages, and its return value is used as above.
 
 It keeps the messages of every call, reports usage_metadata and a model name (so the usage
 recorder prices it), and implements with_structured_output(method="json_schema",
@@ -55,6 +56,8 @@ class FakeJSONChatModel(BaseChatModel):
         if not self.responses:
             raise RuntimeError("FakeJSONChatModel has no queued response left")
         item = self.responses.pop(0)
+        if callable(item) and not isinstance(item, BaseModel | BaseException):
+            item = item(messages)
         if isinstance(item, BaseException):
             raise item
         if isinstance(item, BaseModel):
