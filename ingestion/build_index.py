@@ -9,8 +9,8 @@ other chunk fields, all kept out of the embedding and LLM text. The nodes go int
 VectorStoreIndex on a FAISS inner-product index of normalized bge-m3 vectors.
 - Embeddings go through the on-disk cache (data/index/embedding_cache.sqlite): a rebuild
   re-embeds only changed chunks, and does not even load the model when nothing changed.
-- One BM25 index per tokenizer is written as token lists: syllable, pyvi (when it works) and
-  noaccent.
+- One BM25 index per tokenizer is written as token lists: syllable (syllables plus syllable
+  bigrams) and noaccent (the same without diacritics).
 - manifest.json records the models, the chunk file checksum, counts, timings, the device, memory
   and library versions.
 
@@ -38,7 +38,7 @@ from retrieval.embedder import CACHE_PATH, Embedder, EmbeddingCache, LlamaIndexE
 from retrieval.hybrid import INDEX_ROOT, superseded_slugs
 from retrieval.runtime import device_report, git_info, memory_mb, now_vn, package_versions
 from retrieval.stores.faiss_store import build_vector_index
-from retrieval.text_norm import available_tokenizers, pyvi_available
+from retrieval.text_norm import available_tokenizers
 
 CHUNKS_PATH = ROOT / "data" / "processed" / "chunks.jsonl"
 
@@ -135,7 +135,6 @@ def build_index(
             "average_tokens": round(bm25.average_tokens(), 1),
         }
         log(f"[{name}] BM25 {tokenizer}: {bm25_info[tokenizer]}")
-    pyvi_ok, pyvi_reason = pyvi_available()
 
     slugs = Counter(c["slug"] for c in chunks)
     manifest: dict[str, Any] = {
@@ -176,7 +175,6 @@ def build_index(
         "bm25": {
             "params": {"k1": 1.5, "b": 0.75, "epsilon": 0.25},
             "tokenizers": bm25_info,
-            "pyvi": {"available": pyvi_ok, "reason": pyvi_reason or None},
         },
         "superseded_slugs_at_build": (
             sorted(superseded_slugs(metadata, slugs)) if metadata is not None else None
@@ -211,7 +209,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--batch-size", type=int, default=None)
     parser.add_argument("--limit", type=int, default=None, help="only the first N chunks")
     parser.add_argument(
-        "--tokenizers", default=None, help="comma list (default: syllable, pyvi, noaccent)"
+        "--tokenizers", default=None, help="comma list (default: syllable, noaccent)"
     )
     args = parser.parse_args(argv)
 

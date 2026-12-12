@@ -2,7 +2,7 @@ import json
 
 from conftest import LAW, VBHN
 
-from eval.retrieval import dump_report, format_tables, pick_best, pick_tokenizer, run_eval
+from eval.retrieval import dump_report, format_tables, pick_best, run_eval
 
 QUESTIONS = [
     {
@@ -71,7 +71,9 @@ def test_report_keeps_top_lists_to_ids_and_scores(tiny_index):
     assert reranked["rerank_pairs"]["max"] > 0
     assert reranked["rerank_calibration"]["in_scope_top1"]["min"] is not None
     assert report["selection"]["best_config"] in names
-    assert report["selection"]["hybrid_bm25_tokenizer"] == "syllable"
+    assert "hybrid_bm25_tokenizer" not in report["selection"]
+    hybrid = next(c for c in report["configs"] if c["name"] == "hybrid")
+    assert hybrid["params"]["bm25_tokenizer"] == "syllable"
     assert report["git"] == {"commit": "test", "dirty": False}
 
 
@@ -89,13 +91,6 @@ def test_selection_rules():
     def result(r5, mrr, ndcg=0.0):
         return {"metrics": {"recall@5": r5, "mrr@10": mrr, "ndcg@10": ndcg}}
 
-    assert pick_tokenizer({"bm25_syllable": result(0.5, 0.5), "bm25_pyvi": result(0.5, 0.5)}) == (
-        "syllable"
-    )
-    assert pick_tokenizer({"bm25_syllable": result(0.5, 0.4), "bm25_pyvi": result(0.5, 0.5)}) == (
-        "pyvi"
-    )
-    assert pick_tokenizer({}) == "syllable"
     tied = {"dense": result(0.8, 0.5, 0.6), "hybrid": result(0.8, 0.5, 0.6)}
     assert pick_best(tied) == "hybrid"  # ties go to the later, fuller config
     assert pick_best({"dense": result(0.9, 0.1), "hybrid": result(0.8, 0.9)}) == "dense"

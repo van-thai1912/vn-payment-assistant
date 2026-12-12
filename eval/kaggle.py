@@ -63,13 +63,10 @@ PINNED = (
     "psutil",
     "pydantic",
     "pydantic-core",
-    "python-crfsuite",
-    "pyvi",
     "pyyaml",
     "rank-bm25",
     "safetensors",
     "sentence-transformers",
-    "sklearn-crfsuite",
     "tokenizers",
     "transformers",
 )
@@ -82,7 +79,6 @@ COMPARED_VERSIONS = (
     "transformers",
     "tokenizers",
     "rank-bm25",
-    "pyvi",
 )
 
 

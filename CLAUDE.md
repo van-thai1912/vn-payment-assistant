@@ -28,7 +28,8 @@ Qdrant/Milvus, fine-tuning, vLLM. Do not add them early, not even as stubs.
   config or scripts: Claude Code would then bill that key instead of my subscription
 - Embeddings: BAAI/bge-m3, also used as the RAGAS embedding model (no paid embedding API).
   Reranker: BAAI/bge-reranker-v2-m3. Must run on CPU; GPU optional
-- FAISS (faiss-cpu); BM25 (rank-bm25) on Vietnamese word-segmented text (underthesea or pyvi)
+- FAISS (faiss-cpu); BM25 (rank-bm25) on syllables plus syllable bigrams; pyvi word
+  segmentation was tested and dropped (R@5 0.54 vs 0.65 on test set v1, commit 20a4499)
 - PDF: PyMuPDF. DOCX: python-docx. Config: pydantic-settings. UI: Chainlit
 
 ## Environment

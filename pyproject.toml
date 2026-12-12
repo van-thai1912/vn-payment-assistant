@@ -13,7 +13,6 @@ dependencies = [
     "pydantic-settings>=2.16.4",
     "pymupdf>=2.2",
     "python-docx>=1.2.0",
-    "pyvi>=0.1.1",
     "pyyaml>=6.0.4",
     "rank-bm25>=0.2.2",
     "sentence-transformers>=6.3.0",
@@ -35,5 +34,3 @@ select = ["E", "F", "W", "I", "UP", "B", "SIM"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
-# pyvi 0.1.1's own source has invalid escape sequences; not ours to fix
-filterwarnings = ["ignore:invalid escape sequence:DeprecationWarning"]

@@ -6,8 +6,6 @@ from retrieval.text_norm import (
     has_diacritics,
     noaccent_tokens,
     normalize_index_text,
-    pyvi_available,
-    pyvi_tokens,
     remove_diacritics,
     segments,
     syllable_tokens,
@@ -100,14 +98,3 @@ def test_has_diacritics(text, expected):
 def test_tokenize_rejects_unknown_names():
     with pytest.raises(ValueError):
         tokenize("whitespace", "ví")
-
-
-@pytest.mark.skipif(not pyvi_available()[0], reason="pyvi is not installed")
-def test_pyvi_tokens_join_words_and_normalize():
-    tokens = pyvi_tokens("Hạn mức ví điện tử là 1.000.000 đồng; hoà bình. Thông tư 41/2025/TT-NHNN")
-    assert nfc("ví") in tokens
-    assert nfc("điện_tử") in tokens
-    assert nfc("hòa_bình") in tokens
-    assert "1000000" in tokens
-    assert {"41", "2025", "tt", "nhnn"} <= set(tokens)
-    assert not any(ch in "".join(tokens) for ch in ".;/-")

@@ -45,7 +45,6 @@ from retrieval.text_norm import has_diacritics, nfc, tokenize
 
 INDEX_ROOT = ROOT / "data" / "index"
 MODES = ("current", "all")
-BM25_TOKENIZERS = ("syllable", "pyvi")
 NOACCENT = "noaccent"
 RRF_K = 60
 CANDIDATES = 30

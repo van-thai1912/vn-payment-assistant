@@ -28,7 +28,6 @@ PACKAGES = (
     "huggingface-hub",
     "torch",
     "rank-bm25",
-    "pyvi",
     "numpy",
     "scikit-learn",
     "pydantic",

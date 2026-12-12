@@ -96,7 +96,7 @@ def test_stage_switches(tiny_index):
     with pytest.raises(ValueError):
         retriever(index, embedder, None, use_reranker=True)
     with pytest.raises(ValueError):
-        retriever(index, embedder, reranker, bm25_tokenizer="pyvi")  # not built in this index
+        retriever(index, embedder, reranker, bm25_tokenizer="unknown")  # not built in this index
 
 
 def test_queries_without_diacritics_use_the_accent_free_bm25(tiny_index):

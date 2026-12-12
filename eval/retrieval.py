@@ -17,8 +17,8 @@ Output: eval/reports/retrieval_{timestamp}.json, plus the printed tables. The re
   misses of the best config.
 
 Configs (k = 10, each question in its own mode):
-- dense; bm25_syllable; bm25_pyvi (skipped without pyvi);
-- hybrid: dense + BM25 with the tokenizer that has the better Recall@5 alone, fused by RRF;
+- dense; bm25_syllable (syllables plus syllable bigrams);
+- hybrid: dense + the syllable BM25, fused by RRF;
 - hybrid_noaccent: hybrid, plus the accent-free BM25 for queries typed without diacritics (no
   reranker);
 - hybrid_rerank: hybrid, then the cross-encoder;
@@ -109,7 +109,6 @@ _OFF = {"use_reranker": False, "accent_insensitive": False}
 BASE_CONFIGS: dict[str, dict[str, Any]] = {
     "dense": {"use_dense": True, "use_bm25": False, **_OFF},
     "bm25_syllable": {"use_dense": False, "use_bm25": True, "bm25_tokenizer": "syllable", **_OFF},
-    "bm25_pyvi": {"use_dense": False, "use_bm25": True, "bm25_tokenizer": "pyvi", **_OFF},
     "hybrid": {"use_dense": True, "use_bm25": True, **_OFF},
     "hybrid_noaccent": {
         "use_dense": True,
@@ -131,6 +130,7 @@ BASE_CONFIGS: dict[str, dict[str, Any]] = {
     },
 }
 HYBRID_CONFIGS = ("hybrid", "hybrid_noaccent", "hybrid_rerank", "hybrid_rerank_noaccent")
+BM25_TOKENIZER = "syllable"  # syllables plus bigrams; pyvi was tested and dropped (test set v1)
 ABLATIONS = ("best@fixed", "best@current", "best@all")
 BUDGETS: dict[str, dict[str, Any]] = {
     "best@top20": {"rerank_top": 20},
@@ -141,8 +141,6 @@ ORACLE = "best@accented_oracle"
 EXTRAS = (*BUDGETS, ORACLE)
 MISS_K = 5
 SELECTION_RULES = {
-    "hybrid_bm25_tokenizer": "higher Recall@5 of bm25_syllable vs bm25_pyvi; ties: MRR@10, then"
-    " syllable",
     "best_config": "highest Recall@5 of the base configs; ties: MRR@10, nDCG@10, then the later"
     " (fuller) config",
     "best_rerank_config": "the same rule over the base configs that use the reranker; the rerank"
@@ -378,15 +376,6 @@ def _key(result: dict[str, Any]) -> tuple[float, float, float]:
     return (m.get("recall@5", 0.0), m.get("mrr@10", 0.0), m.get("ndcg@10", 0.0))
 
 
-def pick_tokenizer(results: dict[str, dict[str, Any]]) -> str:
-    options = [("syllable", "bm25_syllable"), ("pyvi", "bm25_pyvi")]
-    scored = [(name, results[cfg]) for name, cfg in options if cfg in results]
-    if not scored:
-        return "syllable"
-    # max() keeps the first of equal keys, so syllable wins ties
-    return max(scored, key=lambda item: _key(item[1])[:2])[0]
-
-
 def pick_best(results: dict[str, dict[str, Any]], rerank_only: bool = False) -> str | None:
     names = [
         n
@@ -544,17 +533,15 @@ def run_eval(
         reranker.score(WARMUP_TEXT, [WARMUP_TEXT])
 
     results: dict[str, dict[str, Any]] = {}
-    tokenizer = "syllable"
     for name, params in BASE_CONFIGS.items():
         if name not in wanted:
             continue
         params = dict(params)
         if name in HYBRID_CONFIGS:
-            tokenizer = pick_tokenizer(results)
-            params["bm25_tokenizer"] = tokenizer
+            params["bm25_tokenizer"] = BM25_TOKENIZER
         needed = params.get("bm25_tokenizer") if params["use_bm25"] else None
         if needed and needed not in structured.bm25:
-            skipped.append({"config": name, "reason": f"no {needed} BM25 index (pyvi missing?)"})
+            skipped.append({"config": name, "reason": f"no {needed} BM25 index"})
             continue
         config = EvalConfig(name, "structured", params)
         results[name] = run_config(
@@ -636,7 +623,6 @@ def run_eval(
         },
         "indexes": {name: index_summary(index) for name, index in indexes.items()},
         "selection": {
-            "hybrid_bm25_tokenizer": tokenizer,
             "best_config": best,
             "best_rerank_config": best_rerank,
             "rules": SELECTION_RULES,
@@ -780,8 +766,8 @@ def format_tables(report: dict[str, Any]) -> str:
     sel = report["selection"]
     lines += [
         "",
-        f"hybrid BM25 tokenizer: {sel['hybrid_bm25_tokenizer']}; best config: {sel['best_config']};"
-        f" best config with the reranker: {sel.get('best_rerank_config')}",
+        f"best config: {sel['best_config']}; best config with the reranker:"
+        f" {sel.get('best_rerank_config')}",
     ]
     if report["skipped"]:
         lines.append(f"skipped: {report['skipped']}")

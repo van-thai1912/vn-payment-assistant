@@ -9,7 +9,6 @@ text (CLAUDE.md: NFC for everything; tone-mark placement and lowercase only for 
   styles write them the same way.
 - syllable_tokens: syllables plus syllable bigrams ("ví_điện"). Punctuation and line breaks end a
   segment, so no bigram crosses them.
-- pyvi_tokens: pyvi word segmentation ("ví_điện_tử") on the NFC text, then each word normalized.
 - noaccent_tokens: the syllable tokenizer over text without diacritics ("đ" -> "d"), for queries
   typed without accents.
 """
@@ -19,7 +18,6 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections.abc import Callable
-from functools import lru_cache
 
 
 def nfc(text: str) -> str:
@@ -44,8 +42,6 @@ _THOUSANDS = re.compile(r"(?<=\d)[.,](?=\d{3}(?!\d))")
 # A segment ends at punctuation, an underscore run or a line break.
 _SEGMENT_SPLIT = re.compile(r"[^\w\s]+|_+|\n+")
 _SYLLABLE = re.compile(r"[^\W_]+")
-# A pyvi word: letters/digits, syllables joined by "_".
-_WORD = re.compile(r"[^\W_]+(?:_[^\W_]+)*")
 
 
 def fold_tones(text: str) -> str:
@@ -104,41 +100,15 @@ def noaccent_tokens(text: str) -> list[str]:
     return _with_bigrams(remove_diacritics(normalize_index_text(text)))
 
 
-@lru_cache(maxsize=1)
-def pyvi_available() -> tuple[bool, str]:
-    """(True, "") when pyvi imports and its bundled model loads, else (False, reason)."""
-    try:
-        from pyvi import ViTokenizer
-
-        ViTokenizer.tokenize(nfc("ví điện tử"))
-    except Exception as exc:  # ImportError, or a pickled model the installed libraries reject
-        return False, f"{type(exc).__name__}: {exc}"
-    return True, ""
-
-
-def pyvi_tokens(text: str) -> list[str]:
-    """pyvi word segmentation, then each word normalized and split at punctuation."""
-    from pyvi import ViTokenizer
-
-    tokens: list[str] = []
-    for line in join_thousands(nfc(text)).split("\n"):
-        if not line.strip():
-            continue
-        for raw in ViTokenizer.tokenize(line).split():
-            tokens.extend(_WORD.findall(normalize_index_text(raw)))
-    return tokens
-
-
 TOKENIZERS: dict[str, Callable[[str], list[str]]] = {
     "syllable": syllable_tokens,
-    "pyvi": pyvi_tokens,
     "noaccent": noaccent_tokens,
 }
 
 
 def available_tokenizers() -> list[str]:
-    """Tokenizer names that work in this environment (pyvi is optional)."""
-    return [name for name in TOKENIZERS if name != "pyvi" or pyvi_available()[0]]
+    """The tokenizers a build writes a BM25 index for."""
+    return list(TOKENIZERS)
 
 
 def tokenize(name: str, text: str) -> list[str]:

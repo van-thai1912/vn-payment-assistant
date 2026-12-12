@@ -3,7 +3,7 @@
 Usage:
     uv run python -m retrieval.search "câu hỏi" --mode current --k 5
     uv run python -m retrieval.search "q1" "q2" "q3" --report       # eval/reports/search_*.json
-    uv run python -m retrieval.search "q1" --no-rerank --bm25-tokenizer pyvi --index fixed
+    uv run python -m retrieval.search "q1" --no-rerank --index fixed
     uv run python -m retrieval.search --download-only               # fetch both models only
     uv run python -m retrieval.search "q1" "q2" --staged --report   # one model at a time
     uv run python -m retrieval.search "q1" --rerank-top 10 --rerank-max-length 512
@@ -34,7 +34,6 @@ from llama_index.core.schema import NodeWithScore, QueryBundle
 from ingestion.metadata import METADATA_PATH, load_metadata
 from retrieval.embedder import Embedder
 from retrieval.hybrid import (
-    BM25_TOKENIZERS,
     CANDIDATES,
     DEBUG_KEY,
     INDEX_ROOT,
@@ -183,7 +182,6 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-bm25", action="store_true")
     parser.add_argument("--no-rerank", action="store_true")
     parser.add_argument("--no-accent-insensitive", action="store_true")
-    parser.add_argument("--bm25-tokenizer", choices=BM25_TOKENIZERS, default="syllable")
     parser.add_argument("--candidates", type=int, default=CANDIDATES)
     parser.add_argument("--rerank-top", type=int, default=None, help="rerank only the first N")
     parser.add_argument(
@@ -226,7 +224,6 @@ def main(argv: list[str] | None = None) -> int:
         k=args.k,
         use_dense=not args.no_dense,
         use_bm25=not args.no_bm25,
-        bm25_tokenizer=args.bm25_tokenizer,
         accent_insensitive=not args.no_accent_insensitive,
         use_reranker=not args.no_rerank,
         candidates=args.candidates,

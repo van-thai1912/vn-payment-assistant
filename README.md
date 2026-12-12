@@ -51,6 +51,7 @@ uv run python -m eval.retrieval                       # eval/reports/retrieval_{
 - `--mode all` searches everything, for before/after questions.
 - The models run on CPU and use a GPU when torch sees one.
 - The full evaluation runs on a Kaggle T4 through `eval/kaggle_job.py` (see CLAUDE.md).
+- BM25 on syllables plus syllable bigrams; pyvi word segmentation was tested and dropped (R@5 0.54 vs 0.65 on test set v1, commit 20a4499).
 
 <!-- retrieval-eval:start -->
 ## Retrieval evaluation (test set v1)
