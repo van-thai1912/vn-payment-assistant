@@ -9,9 +9,12 @@ Loads bge-m3 and the reranker. That is slow on this laptop's CPU, so the Kaggle 
 
 Output: eval/reports/retrieval_{timestamp}.json, plus the printed tables. The report holds:
 - the config, git commit and timestamp;
-- each question's gold ranks and its top 10, as chunk ids and scores only;
-- metric tables, overall and by question type;
-- latency p50/p95 for each stage.
+- each question's gold ranks (top 10 and among every candidate) and its top 10, as chunk ids and
+  scores only;
+- metric tables, overall, by question type and by document (the slug of the first gold item);
+- latency p50/p95 for each stage;
+- the analysis (eval/stats.py): paired bootstrap intervals, the refusal calibration and the
+  misses of the best config.
 
 Configs (k = 10, each question in its own mode):
 - dense; bm25_syllable; bm25_pyvi (skipped without pyvi);
@@ -25,6 +28,12 @@ Configs (k = 10, each question in its own mode):
 Then, for the best of those (Recall@5, then MRR@10, then nDCG@10, then the later config):
 - best@fixed: the fixed-size baseline index;
 - best@current and best@all: every question forced into one mode.
+
+And for the best config that uses the reranker (the best one, unless a config without it wins):
+- best@top20, best@top10: rerank only the first 20 or 10 fused candidates;
+- best@top10_len512: the same with the reranker's max_length at 512 tokens;
+- best@accented_oracle: no_diacritics questions asked in their accented form (the upper bound
+  of a diacritics-restoring step); the refusal calibration uses this run.
 
 Out-of-scope questions have no gold. They stay out of the metrics and are listed with their top
 scores, for calibrating a refusal threshold later.
@@ -52,6 +61,15 @@ from eval.metrics import (
     mean_metrics,
     percentile,
     question_metrics,
+)
+from eval.stats import (
+    RESAMPLES,
+    SEED,
+    THRESHOLDS,
+    calibration_table,
+    misses,
+    paired_bootstrap,
+    recommend_threshold,
 )
 from ingestion.metadata import METADATA_PATH, load_metadata
 from retrieval.embedder import Embedder
@@ -114,11 +132,23 @@ BASE_CONFIGS: dict[str, dict[str, Any]] = {
 }
 HYBRID_CONFIGS = ("hybrid", "hybrid_noaccent", "hybrid_rerank", "hybrid_rerank_noaccent")
 ABLATIONS = ("best@fixed", "best@current", "best@all")
+BUDGETS: dict[str, dict[str, Any]] = {
+    "best@top20": {"rerank_top": 20},
+    "best@top10": {"rerank_top": 10},
+    "best@top10_len512": {"rerank_top": 10, "rerank_max_length": 512},
+}
+ORACLE = "best@accented_oracle"
+EXTRAS = (*BUDGETS, ORACLE)
+MISS_K = 5
 SELECTION_RULES = {
     "hybrid_bm25_tokenizer": "higher Recall@5 of bm25_syllable vs bm25_pyvi; ties: MRR@10, then"
     " syllable",
     "best_config": "highest Recall@5 of the base configs; ties: MRR@10, nDCG@10, then the later"
     " (fuller) config",
+    "best_rerank_config": "the same rule over the base configs that use the reranker; the rerank"
+    " budgets, the accented oracle and the calibration run on it",
+    "calibration_threshold": "fewest in-scope questions refused plus out-of-scope questions"
+    " accepted; ties to the lower threshold; picked on the same questions it is scored on",
 }
 
 
@@ -212,6 +242,14 @@ class EvalConfig:
     params: dict[str, Any]
     mode_policy: str = "per-question"  # or force "current" / "all"
     notes: list[str] = field(default_factory=list)
+    accented: bool = False  # no_diacritics questions asked in their accented form
+
+
+def query_form(q: dict[str, Any], accented: bool) -> tuple[str, str]:
+    """(vector key, text) of the question as a config asks it."""
+    if accented and q["type"] == "no_diacritics" and q.get("question_accented"):
+        return f"{q['id']}@accented", q["question_accented"]
+    return q["id"], q["question"]
 
 
 def run_config(
@@ -231,34 +269,39 @@ def run_config(
             index, embedder, reranker, mode=mode, k=TOP_N, candidates=CANDIDATES, **config.params
         )
         dense = config.params["use_dense"]
-        bundle = QueryBundle(
-            query_str=q["question"], embedding=query_vectors[q["id"]] if dense else None
-        )
+        key, text = query_form(q, config.accented)
+        bundle = QueryBundle(query_str=text, embedding=query_vectors[key] if dense else None)
         nodes = retriever.retrieve(bundle)
         trace = retriever.last_trace
         assert trace is not None
         timings = dict(trace.timings_ms)
         if dense:
-            timings["embed"] = embed_ms[q["id"]]
+            timings["embed"] = embed_ms[key]
         timings["total"] = sum(timings.values())
         metas = [{**n.node.metadata, "text": n.node.text} for n in nodes]
         ranks = gold_ranks(metas, q["gold"]) if q["gold"] else []
-        records.append(
-            {
-                "id": q["id"],
-                "type": q["type"],
-                "mode": mode,
-                "gold_ranks": ranks,
-                "top": [
-                    {"chunk_id": n.node.node_id, "score": round(float(n.score or 0.0), 4)}
-                    for n in nodes
-                ],
-                "top_rerank_score": round(trace.reranked[0][1], 4) if trace.reranked else None,
-                "bm25_index": trace.bm25_index,
-                "rerank_pairs": trace.rerank_pairs,
-                "latency_ms": {stage: round(v, 2) for stage, v in timings.items()},
-            }
-        )
+        everything = [index.nodes[chunk_id] for chunk_id, _ in trace.ordered]
+        full = [{**node.metadata, "text": node.text} for node in everything]
+        ranks_full = gold_ranks(full, q["gold"], k=len(full)) if q["gold"] else []
+        record = {
+            "id": q["id"],
+            "type": q["type"],
+            "mode": mode,
+            "gold_ranks": ranks,
+            "gold_ranks_full": ranks_full,
+            "candidates": len(full),
+            "top": [
+                {"chunk_id": n.node.node_id, "score": round(float(n.score or 0.0), 4)}
+                for n in nodes
+            ],
+            "top_rerank_score": round(trace.reranked[0][1], 4) if trace.reranked else None,
+            "bm25_index": trace.bm25_index,
+            "rerank_pairs": trace.rerank_pairs,
+            "latency_ms": {stage: round(v, 2) for stage, v in timings.items()},
+        }
+        if key != q["id"]:
+            record["query_form"] = "accented"
+        records.append(record)
     return summarize(config, records, questions)
 
 
@@ -273,6 +316,11 @@ def summarize(
         ids = [r["id"] for r in scored if r["type"] == qtype]
         if ids:
             by_type[qtype] = {"questions": len(ids), **mean_metrics([rows[i] for i in ids])}
+    first_slug = {q["id"]: q["gold"][0]["slug"] for q in questions if q["gold"]}
+    by_doc: dict[str, dict[str, Any]] = {}
+    for slug in sorted({first_slug[r["id"]] for r in scored}):
+        ids = [r["id"] for r in scored if first_slug[r["id"]] == slug]
+        by_doc[slug] = {"questions": len(ids), **mean_metrics([rows[i] for i in ids])}
     latency = {}
     for stage in STAGES:
         values = [r["latency_ms"][stage] for r in records if stage in r["latency_ms"]]
@@ -311,6 +359,7 @@ def summarize(
         "questions_scored": len(scored),
         "metrics": mean_metrics(list(rows.values())),
         "by_type": by_type,
+        "by_doc": by_doc,
         "latency_ms": latency,
         "rerank_pairs": (
             {"mean": round(sum(pairs) / len(pairs), 1), "max": max(pairs)} if pairs else None
@@ -338,9 +387,115 @@ def pick_tokenizer(results: dict[str, dict[str, Any]]) -> str:
     return max(scored, key=lambda item: _key(item[1])[:2])[0]
 
 
-def pick_best(results: dict[str, dict[str, Any]]) -> str:
-    names = [n for n in BASE_CONFIGS if n in results]
+def pick_best(results: dict[str, dict[str, Any]], rerank_only: bool = False) -> str | None:
+    names = [
+        n
+        for n in BASE_CONFIGS
+        if n in results and (BASE_CONFIGS[n]["use_reranker"] or not rerank_only)
+    ]
+    if not names:
+        return None
     return max(names, key=lambda n: (*_key(results[n]), names.index(n)))
+
+
+# --- analysis ---------------------------------------------------------------------------------
+
+
+def per_question(result: dict[str, Any], metric: str) -> dict[str, float]:
+    """One config's per-question value of a metric, for in-scope questions."""
+    return {
+        r["id"]: question_metrics(r["gold_ranks"])[metric]
+        for r in result["questions"]
+        if r["type"] != "out_of_scope"
+    }
+
+
+def comparisons(
+    results: dict[str, dict[str, Any]], best: str | None, best_rerank: str | None
+) -> list[tuple[str, str, str]]:
+    """(label, A, B) pairs for the bootstrap, A − B."""
+    pairs = []
+    if best is not None:
+        pairs.append(("structured vs fixed", best, f"{best}@fixed"))
+        with_reranker = best if BASE_CONFIGS[best]["use_reranker"] else best_rerank
+        if with_reranker is not None:
+            pairs.append(("reranker gain", with_reranker, "hybrid_noaccent"))
+    pairs.append(
+        ("accent-aware vs accent-free BM25, reranked", "hybrid_rerank", "hybrid_rerank_noaccent")
+    )
+    return [(label, a, b) for label, a, b in pairs if a in results and b in results and a != b]
+
+
+def analyze(
+    results: dict[str, dict[str, Any]],
+    questions: list[dict[str, Any]],
+    best: str | None,
+    best_rerank: str | None,
+) -> dict[str, Any]:
+    """Bootstrap intervals, refusal calibration and the misses of the best config."""
+    bootstrap = []
+    for label, a, b in comparisons(results, best, best_rerank):
+        for metric in ("recall@5", "mrr@10"):
+            va, vb = per_question(results[a], metric), per_question(results[b], metric)
+            ids = [i for i in va if i in vb]
+            values = paired_bootstrap([va[i] for i in ids], [vb[i] for i in ids])
+            bootstrap.append({"comparison": label, "a": a, "b": b, "metric": metric, **values})
+
+    calibration = None
+    oracle = f"{best_rerank}@accented_oracle" if best_rerank else None
+    if oracle in results:
+        records = results[oracle]["questions"]
+        inside = [
+            r for r in records if r["type"] != "out_of_scope" and r["top_rerank_score"] is not None
+        ]
+        outside = [
+            r for r in records if r["type"] == "out_of_scope" and r["top_rerank_score"] is not None
+        ]
+        scores = [r["top_rerank_score"] for r in inside]
+        table = calibration_table(scores, [r["top_rerank_score"] for r in outside], THRESHOLDS)
+        chosen = recommend_threshold(table)
+        plain = [
+            r["top_rerank_score"]
+            for r in results[best_rerank]["questions"]
+            if r["type"] != "out_of_scope" and r["top_rerank_score"] is not None
+        ]
+        calibration = {
+            "config": oracle,
+            "in_scope": {
+                "n": len(scores),
+                "min": min(scores) if scores else None,
+                "p10": percentile(scores, 10),
+                "p50": percentile(scores, 50),
+            },
+            "out_of_scope": [
+                {
+                    "id": r["id"],
+                    "top_chunk": r["top"][0]["chunk_id"] if r["top"] else None,
+                    "top_rerank_score": r["top_rerank_score"],
+                }
+                for r in outside
+            ],
+            "table": table,
+            "recommended": chosen,
+            "rule": SELECTION_RULES["calibration_threshold"],
+            "without_oracle": {
+                "config": best_rerank,
+                "in_scope_refused": sum(1 for s in plain if s < chosen["threshold"]),
+                "in_scope": len(plain),
+            },
+        }
+
+    missed = None
+    if best in results:
+        gold = {q["id"]: q["gold"] for q in questions}
+        scored = [r for r in results[best]["questions"] if r["type"] != "out_of_scope"]
+        items = []
+        for miss in misses(scored, MISS_K):
+            item = gold[miss["id"]][miss["gold_index"]]
+            unit = {k: v for k, v in item.items() if k != "evidence"}
+            items.append({**miss, "gold": unit})
+        missed = {"config": best, "k": MISS_K, "items": items}
+    return {"bootstrap": bootstrap, "calibration": calibration, "misses": missed}
 
 
 # --- the whole run ----------------------------------------------------------------------------
@@ -349,16 +504,19 @@ def pick_best(results: dict[str, dict[str, Any]]) -> str:
 def embed_questions(
     questions: list[dict[str, Any]], embedder: Embedder, warmup: bool = True
 ) -> tuple[dict[str, list[float]], dict[str, float]]:
-    """Each question's vector, and the time a single-query encode took (ms)."""
+    """Each question's vector (and its accented form's, under "{id}@accented"), and the time a
+    single-query encode took (ms)."""
     embedder.load()
     if warmup:
         embedder.encode([WARMUP_TEXT], use_cache=False)
+    forms = [query_form(q, False) for q in questions]
+    forms += [query_form(q, True) for q in questions if query_form(q, True)[0] != q["id"]]
     vectors, timings = {}, {}
-    for q in questions:
+    for key, text in forms:
         start = time.perf_counter()
-        vector = embedder.encode([nfc(q["question"])], use_cache=False)[0]
-        timings[q["id"]] = (time.perf_counter() - start) * 1000.0
-        vectors[q["id"]] = [float(x) for x in vector]
+        vector = embedder.encode([nfc(text)], use_cache=False)[0]
+        timings[key] = (time.perf_counter() - start) * 1000.0
+        vectors[key] = [float(x) for x in vector]
     return vectors, timings
 
 
@@ -375,7 +533,7 @@ def run_eval(
     log: Any = print,
 ) -> dict[str, Any]:
     started = now_vn()
-    wanted = configs or [*BASE_CONFIGS, *ABLATIONS]
+    wanted = configs or [*BASE_CONFIGS, *ABLATIONS, *EXTRAS]
     structured = indexes["structured"]
     skipped: list[dict[str, str]] = []
 
@@ -404,7 +562,9 @@ def run_eval(
         )
         log(f"{name}: {results[name]['metrics']}")
 
-    best = pick_best(results) if results else None
+    best = pick_best(results)
+    best_rerank = pick_best(results, rerank_only=True)
+    plans: dict[str, EvalConfig] = {}
     if best is not None:
         params = results[best]["params"]
         plans = {
@@ -412,6 +572,18 @@ def run_eval(
             "best@current": EvalConfig(f"{best}@current", "structured", params, "current"),
             "best@all": EvalConfig(f"{best}@all", "structured", params, "all"),
         }
+    if best_rerank is not None:
+        params = results[best_rerank]["params"]
+        for key, budget in BUDGETS.items():
+            suffix = key.split("@", 1)[1]
+            plans[key] = EvalConfig(f"{best_rerank}@{suffix}", "structured", {**params, **budget})
+        plans[ORACLE] = EvalConfig(
+            f"{best_rerank}@accented_oracle", "structured", params, accented=True
+        )
+    for key in [*ABLATIONS, *EXTRAS]:
+        if key in wanted and key not in plans:
+            skipped.append({"config": key, "reason": "no base config to build it on"})
+    if plans:
         for key, plan in plans.items():
             if key not in wanted:
                 continue
@@ -445,6 +617,9 @@ def run_eval(
             "reranker_max_length": reranker.max_length,
             "reranker_batch_size": reranker.batch_size,
             "warmup": warmup,
+            "bootstrap": {"resamples": RESAMPLES, "seed": SEED},
+            "calibration_thresholds": list(THRESHOLDS),
+            "miss_k": MISS_K,
         },
         "environment": {
             "device": device_report(embedder.device),
@@ -463,9 +638,11 @@ def run_eval(
         "selection": {
             "hybrid_bm25_tokenizer": tokenizer,
             "best_config": best,
+            "best_rerank_config": best_rerank,
             "rules": SELECTION_RULES,
         },
         "skipped": skipped,
+        "analysis": analyze(results, questions, best, best_rerank),
         "configs": list(results.values()),
     }
 
@@ -560,6 +737,36 @@ def format_tables(report: dict[str, Any]) -> str:
                 for t in types
             )
             lines.append(f"{c['name']:<34} {cells}")
+    docs = sorted({d for c in report["configs"] for d in c.get("by_doc", {})})
+    if docs:
+        lines += ["", "recall@5 / mrr@10 by document (slug of the first gold item)"]
+        head = f"{'config':<34} " + " ".join(f"{d[:20]:>20}" for d in docs)
+        lines += [head, "-" * len(head)]
+        for c in report["configs"]:
+            cells = " ".join(
+                f"{c['by_doc'][d]['recall@5']:>9.2f} / {c['by_doc'][d]['mrr@10']:<8.2f}"
+                if d in c.get("by_doc", {})
+                else f"{'-':>20}"
+                for d in docs
+            )
+            lines.append(f"{c['name']:<34} {cells}")
+    analysis = report.get("analysis") or {}
+    if analysis.get("bootstrap"):
+        lines += ["", "paired bootstrap, A − B, 95% interval (2,000 resamples over questions)"]
+        for b in analysis["bootstrap"]:
+            lines.append(
+                f"{b['comparison']:<44} {b['metric']:<9} {b['a']} − {b['b']}: {b['diff']:+.3f}"
+                f" [{b['ci95'][0]:+.3f}, {b['ci95'][1]:+.3f}] (n {b['n']})"
+            )
+    calibration = analysis.get("calibration")
+    if calibration:
+        lines += ["", f"refusal calibration on {calibration['config']} (top-1 rerank score)"]
+        for row in calibration["table"]:
+            mark = " <- recommended" if row == calibration["recommended"] else ""
+            lines.append(
+                f"  threshold {row['threshold']:<6} in-scope refused {row['in_scope_refused']:>2}"
+                f" | out-of-scope accepted {row['out_of_scope_accepted']:>2}{mark}"
+            )
     reranked = [c for c in report["configs"] if c["rerank_calibration"]]
     if reranked:
         lines += ["", "out-of-scope questions (top rerank score) vs in-scope top-1 rerank scores"]
@@ -573,7 +780,8 @@ def format_tables(report: dict[str, Any]) -> str:
     sel = report["selection"]
     lines += [
         "",
-        f"hybrid BM25 tokenizer: {sel['hybrid_bm25_tokenizer']}; best config: {sel['best_config']}",
+        f"hybrid BM25 tokenizer: {sel['hybrid_bm25_tokenizer']}; best config: {sel['best_config']};"
+        f" best config with the reranker: {sel.get('best_rerank_config')}",
     ]
     if report["skipped"]:
         lines.append(f"skipped: {report['skipped']}")
@@ -588,10 +796,17 @@ def metrics_summary(report: dict[str, Any]) -> dict[str, Any]:
             c["name"]: {
                 "metrics": c["metrics"],
                 "by_type": c["by_type"],
+                "by_doc": c.get("by_doc", {}),
                 "latency_ms": c["latency_ms"],
                 "rerank_pairs": c["rerank_pairs"],
             }
             for c in report["configs"]
+        },
+        "bootstrap": (report.get("analysis") or {}).get("bootstrap"),
+        "calibration": {
+            k: v
+            for k, v in ((report.get("analysis") or {}).get("calibration") or {}).items()
+            if k in ("config", "recommended", "without_oracle")
         },
     }
 
