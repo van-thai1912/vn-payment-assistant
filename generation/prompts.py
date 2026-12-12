@@ -24,7 +24,7 @@ from typing import Any
 from langchain_core.messages import HumanMessage, SystemMessage
 
 QUERY_PROMPT_VERSION = "q1"
-ANSWER_PROMPT_VERSION = "a1"
+ANSWER_PROMPT_VERSION = "a2"
 
 GATE_REFUSAL_TEXT = (
     "Xin lỗi, câu hỏi này nằm ngoài phạm vi các văn bản pháp luật về thanh toán và ví điện tử mà"
@@ -68,10 +68,12 @@ trạng", rồi nội dung, kể cả các dòng "Ghi chú" về sửa đổi, b
 
 Quy tắc:
 1. Chỉ dùng thông tin trong <tai_lieu>; không dùng kiến thức bên ngoài và không suy đoán. Nếu \
-các đoạn không trả lời được câu hỏi, nói rõ là các văn bản hiện có không quy định nội dung đó, \
-không bịa câu trả lời, và đặt answerability = "none".
-2. Nếu các đoạn chỉ trả lời được một phần, trả lời phần đó và nói rõ phần nào văn bản không quy \
-định (answerability = "partial"). Trả lời đủ mọi ý của câu hỏi thì answerability = "full".
+các đoạn không trả lời được phần nào của câu hỏi, chỉ nói ngắn gọn là các văn bản hiện có không \
+quy định nội dung đó, không bịa câu trả lời, không dẫn các quy định không trực tiếp trả lời câu \
+hỏi, và đặt answerability = "none".
+2. Nếu các đoạn trả lời được một phần câu hỏi (kể cả khi văn bản chỉ cho biết nội dung đó do ai \
+hoặc văn bản nào quy định), trả lời phần đó, nói rõ phần nào văn bản không quy định, và đặt \
+answerability = "partial". Trả lời đủ mọi ý của câu hỏi thì answerability = "full".
 3. Nếu câu hỏi có tiền đề sai (nêu sai một con số hay một quy định), nói thẳng ngay câu đầu là \
 chưa đúng, rồi nêu quy định đúng.
 4. Với câu hỏi về trước và sau một thay đổi, tách riêng từng phiên bản (bản gốc và quy định \
