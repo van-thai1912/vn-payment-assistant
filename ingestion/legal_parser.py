@@ -721,6 +721,50 @@ def parse_footnote_head(head: str) -> dict[str, Any]:
     }
 
 
+# A quoted clause that sets when some provisions of the amending text start to apply, e.g.
+# "2. Đối với các đơn vị …, thời gian áp dụng các quy định tại Điều 3, Điều 10 Thông tư này kể
+# từ ngày 01 tháng 7 năm 2026." (khoản 2, 3 Điều 12 of TT 77/2025, quoted in 50-vbhn footnotes).
+APPLICATION = re.compile(
+    _nfc(
+        r"(\d+)\.\s*Đối với\s+(.+?),\s*thời gian áp dụng các quy định tại\s+(.+?)\s+"
+        r"(?:Thông tư|Nghị định|Luật)\s+này\s+(?:kể\s+)?từ\s+ngày\s+"
+        r"(\d{1,2})\s+tháng\s+(\d{1,2})\s+năm\s+(\d{4})"
+    )
+)
+QUOTING_ARTICLE = re.compile(
+    _nfc(r"Điều\s+(\d+)\s+của\s+(?:Thông tư|Nghị định|Luật)\s+số\s+\S+\s+quy định")
+)
+ARTICLE_NUMBER = re.compile(_nfc(r"Điều\s+(\d+[a-zđ]?)"))
+
+
+def parse_application_dates(text: str, source_provision: str | None) -> list[dict[str, str]]:
+    """Application dates that a footnote quotes for the provision that made the amendment.
+
+    A quoted clause counts only when it lists that provision's article ("Điều 10" in
+    "các quy định tại Điều 3, Điều 10"). Each result: {"date", "applies_to" (who it applies
+    to, without parentheses), "provision" ("khoản 2 Điều 12")}, in text order.
+    """
+    if not source_provision:
+        return []
+    own = ARTICLE_NUMBER.findall(_nfc(source_provision))
+    if not own:
+        return []
+    text = SPACES.sub(" ", _nfc(text))
+    quoting = QUOTING_ARTICLE.search(text)
+    dates = []
+    for match in APPLICATION.finditer(text):
+        clause, who, provisions = match.group(1), match.group(2), match.group(3)
+        if own[-1] not in ARTICLE_NUMBER.findall(provisions):
+            continue
+        day = parse_date(match.groups()[3:6])
+        if day is None:
+            continue
+        who = SPACES.sub(" ", re.sub(r"\s*\([^)]*\)", "", who)).strip()
+        provision = f"khoản {clause}" + (f" Điều {quoting.group(1)}" if quoting else "")
+        dates.append({"date": day, "applies_to": who, "provision": provision})
+    return dates
+
+
 @dataclass
 class Footnote:
     number: int

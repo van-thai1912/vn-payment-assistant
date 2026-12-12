@@ -4,6 +4,7 @@ from ingestion.legal_parser import (
     clean_body_lines,
     fold_for_matching,
     join_lines,
+    parse_application_dates,
     parse_document,
     parse_footnote_head,
 )
@@ -546,3 +547,39 @@ def test_text_without_page_lines_is_one_page():
     parsed = parse_document("Điều 1. Phạm vi\n\nNội dung./.\n")
     assert by_id(parsed)["d1"]["page_start"] == 1
     assert parsed["body_end"]["reason"] == "./."
+
+
+TT77_QUOTE = (
+    "Phụ lục này được thay thế theo quy định tại Điều 10 của Thông tư số 77/2025/TT-NHNN sửa"
+    " đổi, bổ sung một số điều.\nKhoản 2 và khoản 3 Điều 12 của Thông tư số 77/2025/TT-NHNN quy"
+    " định:\n“2. Đối với các đơn vị cung cấp dịch vụ thanh toán trực tuyến cho cả khách hàng cá"
+    " nhân và tổ chức, thời gian áp dụng các quy định tại Điều 3, Điều 10 Thông tư này kể từ"
+    " ngày 01 tháng 7 năm 2026.\n3. Đối với các đơn vị chỉ cung cấp dịch vụ thanh toán trực tuyến"
+    " cho khách hàng tổ chức (không cung cấp dịch vụ cho khách hàng cá nhân), thời gian áp dụng"
+    " các quy định tại Điều 3, Điều 10 Thông tư này kể từ ngày 01 tháng 10 năm 2026./.”"
+)
+
+
+def test_application_dates_quoted_in_a_footnote():
+    assert parse_application_dates(TT77_QUOTE, "Điều 10") == [
+        {
+            "date": "2026-07-01",
+            "applies_to": "các đơn vị cung cấp dịch vụ thanh toán trực tuyến cho cả khách hàng cá"
+            " nhân và tổ chức",
+            "provision": "khoản 2 Điều 12",
+        },
+        {
+            "date": "2026-10-01",
+            "applies_to": "các đơn vị chỉ cung cấp dịch vụ thanh toán trực tuyến cho khách hàng"
+            " tổ chức",
+            "provision": "khoản 3 Điều 12",
+        },
+    ]
+    assert [d["date"] for d in parse_application_dates(TT77_QUOTE, "khoản 1 Điều 3")] == [
+        "2026-07-01",
+        "2026-10-01",
+    ]
+    assert parse_application_dates(TT77_QUOTE, "khoản 1 Điều 6") == []  # not listed
+    assert parse_application_dates(TT77_QUOTE, None) == []
+    plain = "Khoản này được sửa đổi theo quy định tại Điều 6 của Thông tư số 77/2025/TT-NHNN."
+    assert parse_application_dates(plain, "Điều 6") == []

@@ -24,6 +24,10 @@ Reads data/processed/parsed/{slug}.json (from ingestion.legal_parser) and data/m
 - Articles listed in the document's `repealed_parts` (metadata) keep their text; every chunk of
   such an article is flagged repealed and ends with a "Ghi chú: Điều N được bãi bỏ theo …" line,
   also recorded in its amendments (footnote null).
+- A footnote that quotes when the amending provision starts to apply ("thời gian áp dụng các quy
+  định tại Điều 3, Điều 10 … kể từ ngày …", khoản 2, 3 Điều 12 of TT 77/2025) adds those dates
+  to its note line ("áp dụng từ 01/07/2026 đối với …; từ 01/10/2026 đối với …") and to its
+  amendment record (application_dates); the earliest one counts as that amendment's date.
 - effective_from: the latest amendment date in the chunk; an amended chunk without dates uses
   the document's effective_date; an unamended chunk of a consolidated text uses
   base_effective_date; otherwise effective_date. Note chunks use their own date. A repeal from
@@ -43,7 +47,7 @@ from datetime import date, datetime
 from typing import Any
 
 from ingestion.extract import VN_TZ
-from ingestion.legal_parser import PARSED_DIR, iter_nodes
+from ingestion.legal_parser import PARSED_DIR, iter_nodes, parse_application_dates
 from ingestion.metadata import ROOT, corpus_holds_text, load_metadata
 
 CHUNKS_PATH = ROOT / "data" / "processed" / "chunks.jsonl"
@@ -102,19 +106,42 @@ def unit_label(fn: dict[str, Any]) -> str:
     return fn.get("scope") or "Nội dung"
 
 
+def provisions_label(provisions: list[str]) -> str:
+    """["khoản 2 Điều 12", "khoản 3 Điều 12"] -> "khoản 2, khoản 3 Điều 12"."""
+    parts = [p.rsplit(" Điều ", 1) for p in provisions]
+    if len(parts) > 1 and all(len(x) == 2 for x in parts) and len({x[1] for x in parts}) == 1:
+        return ", ".join(x[0] for x in parts) + f" Điều {parts[0][1]}"
+    return ", ".join(provisions)
+
+
 def note_line(fn: dict[str, Any]) -> str:
-    """'Ghi chú: Khoản 1 được sửa đổi theo khoản 1 Điều 10 Thông tư …, hiệu lực từ 05/11/2025.'"""
+    """'Ghi chú: Khoản 1 được sửa đổi theo khoản 1 Điều 10 Thông tư …, hiệu lực từ 05/11/2025.'
+    Application dates the footnote quotes follow: ', áp dụng từ 01/07/2026 đối với …; từ
+    01/10/2026 đối với … (khoản 2, khoản 3 Điều 12 Thông tư …)'."""
     line = f"Ghi chú: {unit_label(fn)} được {fn['action']}"
     source = " ".join(x for x in (fn.get("source_provision"), doc_ref(fn)) if x)
     if source:
         line += f" theo {source}"
     if fn.get("effective_date"):
         line += f", hiệu lực từ {vn_date(fn['effective_date'])}"
+    applies = fn.get("application_dates") or []
+    if applies:
+        parts = "; ".join(f"từ {vn_date(a['date'])} đối với {a['applies_to']}" for a in applies)
+        where = " ".join(
+            x for x in (provisions_label([a["provision"] for a in applies]), doc_ref(fn)) if x
+        )
+        line += f", áp dụng {parts} ({where})"
     return line + "."
 
 
+def first_application(fn: dict[str, Any]) -> str | None:
+    """The earliest application date a footnote quotes, if any."""
+    dates = [a["date"] for a in fn.get("application_dates") or []]
+    return min(dates) if dates else None
+
+
 def amendment_record(fn: dict[str, Any]) -> dict[str, Any]:
-    return {
+    record = {
         "footnote": fn["number"],
         "action": fn["action"],
         "scope": fn["scope"],
@@ -123,6 +150,9 @@ def amendment_record(fn: dict[str, Any]) -> dict[str, Any]:
         "effective_date": fn["effective_date"],
         "raw": fn["text"],
     }
+    if fn.get("application_dates"):
+        record["application_dates"] = fn["application_dates"]
+    return record
 
 
 class DocContext:
@@ -138,7 +168,13 @@ class DocContext:
         self.doc = doc
         self.slug = doc["slug"]
         self.label = f"{doc['doc_id']} – {doc['title']}"
-        self.footnotes = {fn["number"]: fn for fn in parsed["footnotes"]}
+        self.footnotes = {
+            fn["number"]: {
+                **fn,
+                "application_dates": parse_application_dates(fn["text"], fn["source_provision"]),
+            }
+            for fn in parsed["footnotes"]
+        }
         nodes = list(iter_nodes(parsed["tree"]))
         self.chapters = {n["number"]: n for n in nodes if n["type"] == "chapter"}
         self.articles = {n["number"]: n for n in nodes if n["type"] == "article"}
@@ -188,7 +224,10 @@ class DocContext:
         return text
 
     def effective_from(self, amendments: list[dict[str, Any]]) -> str | None:
-        dates = [a["effective_date"] for a in amendments if a["effective_date"]]
+        """The latest amendment date; an amendment that quotes application dates counts from
+        the earliest of them."""
+        dated = (first_application(a) or a["effective_date"] for a in amendments)
+        dates = [d for d in dated if d]
         if dates:
             return max(dates)
         if amendments:

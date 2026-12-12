@@ -463,6 +463,61 @@ def test_no_pending_note_for_an_amending_text_a_consolidated_text_holds():
     assert "t#amended-by-22-2026-tt-nhnn" in alone
 
 
+def test_quoted_application_dates_go_into_the_note_and_effective_from():
+    rows = [f"Giao dịch loại {n} có giá trị trên {n} triệu đồng" for n in range(5)]
+    chunks = chunks_for(
+        page(1, "Điều 1. Phạm vi", "Thông tư này có hiệu lực./.", "KT. THỐNG ĐỐC"),
+        page(
+            2,
+            "PHỤ LỤC 01[^9]\nPHÂN LOẠI GIAO DỊCH THANH TOÁN TRỰC TUYẾN",
+            "\n".join(rows),
+            footnotes=[
+                "[^9] Phụ lục này được thay thế theo quy định tại Điều 10 của Thông tư số"
+                " 77/2025/TT-NHNN.\nKhoản 2 và khoản 3 Điều 12 của Thông tư số 77/2025/TT-NHNN"
+                " quy định:\n“2. Đối với các đơn vị phục vụ cả khách hàng cá nhân và tổ chức, thời"
+                " gian áp dụng các quy định tại Điều 3, Điều 10 Thông tư này kể từ ngày 01 tháng 7"
+                " năm 2026.\n3. Đối với các đơn vị chỉ phục vụ khách hàng tổ chức, thời gian áp"
+                " dụng các quy định tại Điều 3, Điều 10 Thông tư này kể từ ngày 01 tháng 10 năm"
+                " 2026./.”"
+            ],
+        ),
+        effective_date="2026-03-01",
+    )
+    chunk = chunks["t#pl01-p1"]
+    assert chunk["text"].endswith(
+        "Ghi chú: Phụ lục 01 được thay thế theo Điều 10 Thông tư 77/2025/TT-NHNN, áp dụng từ"
+        " 01/07/2026 đối với các đơn vị phục vụ cả khách hàng cá nhân và tổ chức; từ 01/10/2026"
+        " đối với các đơn vị chỉ phục vụ khách hàng tổ chức (khoản 2, khoản 3 Điều 12 Thông tư"
+        " 77/2025/TT-NHNN)."
+    )
+    assert chunk["effective_from"] == "2026-07-01"  # the earliest application date
+    assert [a["date"] for a in chunk["amendments"][0]["application_dates"]] == [
+        "2026-07-01",
+        "2026-10-01",
+    ]
+    assert "application_dates" not in chunks["t#d1"]  # other records keep their fields
+
+
+TT77_DATED = [
+    "50-2024-tt-nhnn-vbhn#d3-k3",
+    *(f"50-2024-tt-nhnn-vbhn#pl01-p{k}" for k in range(1, 8)),
+    *(f"50-2024-tt-nhnn-vbhn#pl02-p{k}" for k in range(1, 4)),
+    "50-2024-tt-nhnn-vbhn#pl04-p1",
+]
+
+
+def test_real_chunks_date_the_tt77_article_3_and_10_changes():
+    if not CHUNKS_PATH.exists():
+        pytest.skip("chunks.jsonl is not built")
+    with CHUNKS_PATH.open(encoding="utf-8") as fh:
+        chunks = [json.loads(line) for line in fh]
+    dated = [c for c in chunks if any(a.get("application_dates") for a in c["amendments"])]
+    assert sorted(c["chunk_id"] for c in dated) == sorted(TT77_DATED)
+    for chunk in dated:
+        assert chunk["effective_from"] == "2026-07-01", chunk["chunk_id"]
+        assert "áp dụng từ 01/07/2026 đối với" in chunk["text"].split("\n")[-1]
+
+
 def test_real_chunks_mark_only_41_2025_articles_16_to_18_as_repealed():
     if not CHUNKS_PATH.exists():
         pytest.skip("chunks.jsonl is not built")
