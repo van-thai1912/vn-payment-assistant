@@ -1,0 +1,288 @@
+"""Markdown tables from a retrieval report JSON (eval/reports/retrieval_*.json).
+
+Usage:
+    uv run python -m eval.summary eval/reports/retrieval_<ts>.json            # print all tables
+    uv run python -m eval.summary eval/reports/retrieval_<ts>.json --out x.md
+    uv run python -m eval.summary eval/reports/retrieval_<ts>.json --readme   # README section
+
+- full(): main table, bootstrap intervals, metrics by type and by document, rerank budgets,
+  refusal calibration, and the best config's misses with chunk titles (from chunks.jsonl).
+- --readme rewrites the "Retrieval evaluation (test set v1)" section of README.md between
+  the markers below (it is added before "## Development" the first time): the main table and
+  the bootstrap intervals.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+from ingestion.build_index import CHUNKS_PATH, read_chunks
+from retrieval.runtime import ROOT
+
+README_PATH = ROOT / "README.md"
+START = "<!-- retrieval-eval:start -->"
+END = "<!-- retrieval-eval:end -->"
+TYPES = ("lookup", "multi_hop", "temporal", "false_premise", "no_diacritics", "partial")
+
+
+def _f(value: Any, digits: int = 2) -> str:
+    return "–" if value is None else f"{value:.{digits}f}"
+
+
+def _ms(value: Any) -> str:
+    return "–" if value is None else f"{value:,.0f}"
+
+
+def _table(head: list[str], rows: list[list[str]]) -> list[str]:
+    lines = ["| " + " | ".join(head) + " |", "|" + "|".join("---" for _ in head) + "|"]
+    return lines + ["| " + " | ".join(row) + " |" for row in rows]
+
+
+def _mode(config: dict[str, Any]) -> str:
+    return config["mode_policy"]
+
+
+def main_table(report: dict[str, Any]) -> list[str]:
+    rows = []
+    for c in report["configs"]:
+        m = c["metrics"]
+        total = c["latency_ms"].get("total", {}).get("p50")
+        pairs = c["rerank_pairs"]["mean"] if c.get("rerank_pairs") else None
+        rows.append(
+            [
+                f"`{c['name']}`",
+                c["index"],
+                _mode(c),
+                str(c["questions_scored"]),
+                _f(m.get("hit@1")),
+                _f(m.get("hit@5")),
+                _f(m.get("recall@5")),
+                _f(m.get("recall@10")),
+                _f(m.get("mrr@10")),
+                _f(m.get("ndcg@10")),
+                _ms(total),
+                "–" if pairs is None else f"{pairs:g}",
+            ]
+        )
+    head = ["config", "index", "mode", "n", "Hit@1", "Hit@5", "R@5", "R@10", "MRR@10", "nDCG@10"]
+    return _table([*head, "total p50 ms", "reranked pairs"], rows)
+
+
+def bootstrap_table(report: dict[str, Any]) -> list[str]:
+    rows = [
+        [
+            b["comparison"],
+            f"`{b['a']}` − `{b['b']}`",
+            b["metric"].replace("recall@5", "R@5").replace("mrr@10", "MRR@10"),
+            f"{b['diff']:+.3f}",
+            f"[{b['ci95'][0]:+.3f}, {b['ci95'][1]:+.3f}]",
+            str(b["n"]),
+        ]
+        for b in (report.get("analysis") or {}).get("bootstrap") or []
+    ]
+    return _table(["comparison", "A − B", "metric", "difference", "95% interval", "n"], rows)
+
+
+def by_type_table(report: dict[str, Any], metric: str) -> list[str]:
+    rows = []
+    for c in report["configs"]:
+        cells = [_f(c["by_type"].get(t, {}).get(metric)) for t in TYPES]
+        rows.append([f"`{c['name']}`", *cells])
+    counts = report["configs"][0]["by_type"] if report["configs"] else {}
+    head = [f"{t} ({counts.get(t, {}).get('questions', 0)})" for t in TYPES]
+    return _table(["config", *head], rows)
+
+
+def by_doc_table(report: dict[str, Any]) -> list[str]:
+    docs = sorted({d for c in report["configs"] for d in c.get("by_doc", {})})
+    rows = []
+    for c in report["configs"]:
+        cells = []
+        for d in docs:
+            row = c.get("by_doc", {}).get(d)
+            cells.append("–" if row is None else f"{row['recall@5']:.2f} / {row['mrr@10']:.2f}")
+        rows.append([f"`{c['name']}`", *cells])
+    counts = next((c["by_doc"] for c in report["configs"] if c.get("by_doc")), {})
+    head = [f"{d} ({counts.get(d, {}).get('questions', 0)})" for d in docs]
+    return _table(["config (R@5 / MRR@10)", *head], rows)
+
+
+def budgets_table(report: dict[str, Any]) -> list[str]:
+    base = report["selection"].get("best_rerank_config")
+    if not base:
+        return []
+    names = [base, f"{base}@top20", f"{base}@top10", f"{base}@top10_len512"]
+    by_name = {c["name"]: c for c in report["configs"]}
+    rows = []
+    for name in names:
+        c = by_name.get(name)
+        if c is None:
+            continue
+        rerank = c["latency_ms"].get("rerank", {})
+        pairs = c["rerank_pairs"]["mean"] if c.get("rerank_pairs") else None
+        rows.append(
+            [
+                f"`{name}`",
+                str(c["params"].get("rerank_top") or "all"),
+                str(
+                    c["params"].get("rerank_max_length")
+                    or report["settings"]["reranker_max_length"]
+                ),
+                _f(c["metrics"].get("recall@5")),
+                _f(c["metrics"].get("mrr@10")),
+                _f(c["metrics"].get("hit@1")),
+                "–" if pairs is None else f"{pairs:g}",
+                f"{_ms(rerank.get('p50'))} / {_ms(rerank.get('p95'))}",
+            ]
+        )
+    head = [
+        "config",
+        "reranked",
+        "max_length",
+        "R@5",
+        "MRR@10",
+        "Hit@1",
+        "pairs",
+        "rerank p50/p95 ms",
+    ]
+    return _table(head, rows)
+
+
+def calibration_table(report: dict[str, Any]) -> list[str]:
+    calibration = (report.get("analysis") or {}).get("calibration")
+    if not calibration:
+        return []
+    chosen = calibration["recommended"]["threshold"]
+    rows = [
+        [
+            f"**{row['threshold']}**" if row["threshold"] == chosen else str(row["threshold"]),
+            str(row["in_scope_refused"]),
+            str(row["out_of_scope_accepted"]),
+            str(row["errors"]),
+        ]
+        for row in calibration["table"]
+    ]
+    n_in = calibration["in_scope"]["n"]
+    n_out = len(calibration["out_of_scope"])
+    head = ["threshold", f"in-scope refused (of {n_in})", f"out-of-scope accepted (of {n_out})"]
+    return _table([*head, "errors"], rows)
+
+
+def _title(chunk: dict[str, Any] | None) -> str:
+    if chunk is None:
+        return "?"
+    return chunk["text"].split("\n", 1)[0].split(" > ")[-1]
+
+
+def _unit(gold: dict[str, Any]) -> str:
+    if gold.get("note"):
+        return f"{gold['slug']} {gold['note']}"
+    if gold.get("appendix"):
+        return f"{gold['slug']} Phụ lục {gold['appendix']}"
+    clause = f" k{gold['clause']}" if gold.get("clause") else ""
+    return f"{gold['slug']} Đ{gold['article']}{clause}"
+
+
+def misses_list(report: dict[str, Any], chunks: dict[str, dict[str, Any]]) -> list[str]:
+    missed = (report.get("analysis") or {}).get("misses")
+    if not missed:
+        return []
+    lines = []
+    for item in missed["items"]:
+        rank = "not among the candidates" if item["rank"] is None else f"rank {item['rank']}"
+        lines.append(f"- **{item['id']}**: {_unit(item['gold'])} at {rank}; ranked above it:")
+        for i, chunk_id in enumerate(item["above"], start=1):
+            lines.append(f"  {i}. `{chunk_id}` {_title(chunks.get(chunk_id))}")
+    return lines or ["- none"]
+
+
+def readme_section(report: dict[str, Any], report_name: str) -> str:
+    testset = report["testset"]
+    sel = report["selection"]
+    device = report["environment"]["device"]
+    where = device.get("gpu") or device.get("device") or "?"
+    out_of_scope = testset.get("by_type", {}).get("out_of_scope", 0)
+    lines = [
+        "## Retrieval evaluation (test set v1)",
+        "",
+        f"{testset['questions']} verified questions ({report['configs'][0]['questions_scored']} in"
+        f" scope, {out_of_scope} out of scope), run on {where}; report"
+        f" `eval/reports/{report_name}`. Tables generated by"
+        " `uv run python -m eval.summary <report> --readme`.",
+        "",
+        *main_table(report),
+        "",
+        f"Best config: `{sel['best_config']}`; best config with the reranker:"
+        f" `{sel.get('best_rerank_config')}`.",
+        "",
+        "Paired bootstrap, A − B over the in-scope questions (2,000 resamples, fixed seed):",
+        "",
+        *bootstrap_table(report),
+    ]
+    return "\n".join(lines)
+
+
+def full(report: dict[str, Any], chunks: dict[str, dict[str, Any]]) -> str:
+    parts = [
+        ("Main table", main_table(report)),
+        ("Paired bootstrap (A − B, 95% interval)", bootstrap_table(report)),
+        ("Recall@5 by question type", by_type_table(report, "recall@5")),
+        ("MRR@10 by question type", by_type_table(report, "mrr@10")),
+        ("By document (slug of the first gold item)", by_doc_table(report)),
+        ("Rerank budgets", budgets_table(report)),
+        ("Refusal calibration (top-1 rerank score)", calibration_table(report)),
+        ("Misses of the best config (gold units outside the top 5)", misses_list(report, chunks)),
+    ]
+    out = []
+    for title, lines in parts:
+        if lines:
+            out += [f"### {title}", "", *lines, ""]
+    return "\n".join(out)
+
+
+def update_readme(section: str, path: Path = README_PATH) -> None:
+    text = path.read_text(encoding="utf-8")
+    block = f"{START}\n{section}\n{END}"
+    if START in text and END in text:
+        head, rest = text.split(START, 1)
+        tail = rest.split(END, 1)[1]
+        text = head + block + tail
+    elif "\n## Development" in text:
+        head, tail = text.split("\n## Development", 1)
+        text = head.rstrip("\n") + "\n\n" + block + "\n\n## Development" + tail
+    else:
+        text = text.rstrip("\n") + "\n\n" + block + "\n"
+    path.write_text(text, encoding="utf-8", newline="\n")
+
+
+def main(argv: list[str] | None = None) -> int:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("report", type=Path)
+    parser.add_argument("--out", type=Path, default=None, help="write the tables to this file")
+    parser.add_argument("--readme", action="store_true", help="rewrite the README section")
+    parser.add_argument("--chunks", type=Path, default=CHUNKS_PATH)
+    args = parser.parse_args(argv)
+
+    report = json.loads(args.report.read_text(encoding="utf-8"))
+    if args.readme:
+        update_readme(readme_section(report, args.report.name))
+        print(f"updated {README_PATH.name}")
+        return 0
+    chunks = {c["chunk_id"]: c for c in read_chunks(args.chunks)} if args.chunks.exists() else {}
+    text = full(report, chunks)
+    if args.out:
+        args.out.write_text(text, encoding="utf-8", newline="\n")
+        print(f"wrote {args.out}")
+    else:
+        print(text)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
