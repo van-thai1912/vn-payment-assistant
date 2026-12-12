@@ -59,9 +59,16 @@ Qdrant/Milvus, fine-tuning, vLLM. Do not add them early, not even as stubs.
 - Search: `uv run python -m retrieval.search "câu hỏi" --mode current --k 5` (several queries at
   once; `--report` writes eval/reports/search_*.json; `--staged` loads one model at a time, for
   measuring only; `--download-only`; stage switches `--no-dense`, `--no-bm25`, `--no-rerank`,
-  `--no-accent-insensitive`)
+  `--no-accent-insensitive`; rerank budget `--rerank-top N`, `--rerank-max-length L`)
 - Retrieval eval, local (slow on CPU): `uv run python -m eval.retrieval`
-  (eval/reports/retrieval_{timestamp}.json; `--configs`, `--limit N`)
+  (eval/reports/retrieval_{timestamp}.json; `--configs`, `--limit N`; config names include
+  `hybrid_noaccent`, `best@top20`, `best@top10`, `best@top10_len512`, `best@accented_oracle`)
+- Markdown tables from a report: `uv run python -m eval.summary eval/reports/retrieval_<ts>.json`
+  (`--out file.md`; `--readme` rewrites the README's "Retrieval evaluation (test set v1)" section)
+- Test set review: `uv run python -m eval.review coverage`; after a pre-review run
+  `uv run python -m eval.review flag <report>` and `uv run python -m eval.review csv <report>`
+  (eval/testset/review_v1.csv, UTF-8 with BOM); after the review
+  `uv run python -m eval.review apply eval/testset/review_v1.csv` (ok -> verified)
 - Retrieval eval on a Kaggle T4, one command at a time (`<KAGGLE_RUN>` is
   `python "C:/Users/HP/.claude/skills/kaggle-gpu/scripts/kaggle_run.py"`):
   1. smoke test, no downloads: `uv run python eval/kaggle_job.py --smoke`
@@ -73,8 +80,9 @@ Qdrant/Milvus, fine-tuning, vLLM. Do not add them early, not even as stubs.
      <KAGGLE_USERNAME>/vn-payment-retrieval-data` to say ready
   5. `<KAGGLE_RUN> push --datasets <KAGGLE_USERNAME>/vn-payment-retrieval-data --slug
      vn-payment-retrieval --include "ingestion/*,retrieval/*,eval/*,requirements-kaggle.txt"
-     --exclude "eval/reports/*" eval/kaggle_job.py --git-commit <sha>` (add `--testset`,
-     `--configs`, `--limit` after the script name)
+     --exclude "eval/reports/*,eval/testset/review_*.csv" eval/kaggle_job.py --git-commit <sha>`
+     (`--dry-run` before the script name checks the bundle; add `--testset`, `--configs`,
+     `--limit` after the script name)
   6. `<KAGGLE_RUN> wait` (results in runs/vn-payment-retrieval/<run>/)
   7. `uv run python -m eval.kaggle install runs/vn-payment-retrieval/<run>` (copies the indexes,
      cache and report into place and checks that they load here)
@@ -99,6 +107,12 @@ tests/
   issued_date, effective_date, base_effective_date (required when consolidated is true: the
   effective date of the base text), status, consolidated, consolidates, amended_by, source_url,
   local_path, sha256, retrieved_at, notes. Dates are ISO (YYYY-MM-DD). Slugs are unique.
+  Optional `repealed_parts` on a partially repealed document: [{articles, repealed_by (one of
+  amended_by), provision, effective_date}]; the chunker flags those articles' chunks as repealed.
+- The corpus already holds a document's text when the document is in the `consolidates` list of
+  a consolidated text in the corpus (ingestion.metadata.text_holder). Such a document needs no
+  download (ingestion.download skips it when it has no source_url) and gets no
+  pending-amendment note.
 - Download only from official sites: vbpl.vn, vbpl.moj.gov.vn, datafiles.chinhphu.vn,
   congbao.chinhphu.vn, congbaocdn.chinhphu.vn (the official file host for Công báo), sbv.gov.vn.
   If a download is blocked or needs a login or CAPTCHA, stop and ask me to download the file by
@@ -117,6 +131,9 @@ tests/
 - VBHN files: footnote numbers glued to words in the PDF ("ví điện tử2") become "[^2]" markers
   in the extracted text, and the footnote text names the amending document. Repealed parts read
   "(được bãi bỏ)". Strip markers from chunk text; keep footnotes as metadata.
+- When a footnote quotes when the amending provisions start to apply ("thời gian áp dụng các quy
+  định tại Điều 3, Điều 10 … kể từ ngày …"), its note line gives those dates and effective_from
+  takes the earliest one.
 - Extract format (data/processed/text/{slug}.txt): a "<<<PAGE n>>>" line starts every page;
   PDF blocks are separated by blank lines, one line per PDF line, and a block is often a single
   wrapped line. Footnote numbers are "[^n]" in the body and at the start of each footnote. A
