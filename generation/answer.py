@@ -58,8 +58,10 @@ RERANK_TOP = 10
 RERANK_MAX_LENGTH = 512
 MAX_PROBLEMS = 20  # problems listed in the repair prompt
 WARMUP_TEXT = "khởi động mô hình"
-# Calibrated on test set v1 (eval/gate_calibration.py); None switches the gate off.
-GATE_THRESHOLD: float | None = None
+# Dense top-1 cosine below which the gate refuses: the lowest in-scope score on test set v1
+# (q24, 0.599) − 0.02, from eval/reports/gate_20261212-222810.json. It catches 4 of the 8
+# out-of-scope questions and was picked on the same questions (optimistic). None turns it off.
+GATE_THRESHOLD: float | None = 0.579
 STATUSES = (
     "answered",
     "refused_by_gate",

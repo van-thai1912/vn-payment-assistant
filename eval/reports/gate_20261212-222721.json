@@ -1,0 +1,178 @@
+{
+  "experiment": "gate_calibration",
+  "timestamp": "2026-12-12T22:27:21+07:00",
+  "finished": "2026-12-12T22:27:58+07:00",
+  "git": {
+    "commit": "79ad1982b0e6a045986c63ddb47f73fffe8a7cd4",
+    "dirty": false
+  },
+  "dry_run": true,
+  "note": "picked on the same questions it is scored on (optimistic); a dry run's threshold is not valid",
+  "testset": {
+    "path": "questions.jsonl",
+    "sha256": "84fd9829277ad58c91601e027f70312d57c048b31f8ae07cd23e6a3aaf362500",
+    "questions": 5
+  },
+  "config": {
+    "query_model": {
+      "role": "query",
+      "provider": "anthropic",
+      "model": "claude-haiku-5-5",
+      "max_tokens": 2048,
+      "effort": "low",
+      "sampling": "model defaults (no temperature, top_p or top_k)"
+    },
+    "query_prompt_version": "q1",
+    "prompt_hash": "6cc5348ca890",
+    "retrieval": {
+      "retrieval": "hybrid_noaccent",
+      "top_k": 8,
+      "rerank": false,
+      "rerank_top": null,
+      "rerank_max_length": null,
+      "gate_threshold": null,
+      "answer_effort": null,
+      "max_problems_in_repair": 20
+    },
+    "limiter": {
+      "max_in_flight": 4,
+      "lowered_to": null,
+      "lowered_at": null,
+      "rate_limit_errors": 0,
+      "rule": "at most 4 requests in flight; 2 after 3 rate-limit errors"
+    }
+  },
+  "versions": {
+    "llama-index-core": "0.14.26",
+    "llama-index-vector-stores-faiss": "0.8.0",
+    "faiss-cpu": "1.16.1",
+    "sentence-transformers": "6.3.0",
+    "transformers": "5.27.1",
+    "tokenizers": "0.23.3",
+    "huggingface-hub": "2.7.0",
+    "torch": "2.15.0",
+    "rank-bm25": "0.2.2",
+    "numpy": "2.4.6",
+    "scikit-learn": "1.9.1",
+    "pydantic": "2.14.4",
+    "langchain-core": "1.9.4",
+    "langchain-anthropic": "1.9.1",
+    "langchain-openai": "1.8.9",
+    "anthropic": "2.20.0",
+    "ragas": "0.4.4"
+  },
+  "usage": {
+    "calls": 4,
+    "failed_attempts": 0,
+    "input_tokens": 4885,
+    "output_tokens": 276,
+    "cache_read": 0,
+    "cache_write": 0,
+    "cost_usd": 0.000626,
+    "unpriced_calls": 0,
+    "status_codes": {},
+    "by_stage": {
+      "query": {
+        "calls": 4,
+        "input_tokens": 4885,
+        "output_tokens": 276,
+        "cost_usd": 0.000627
+      }
+    },
+    "by_model": {
+      "claude-haiku-5-5": {
+        "calls": 4,
+        "input_tokens": 4885,
+        "output_tokens": 276,
+        "cost_usd": 0.000627
+      }
+    },
+    "latency_ms": {
+      "p50": 1431.4,
+      "p95": 2021.1
+    }
+  },
+  "calibration": {
+    "threshold": 0.6492,
+    "margin": 0.02,
+    "rule": "threshold = lowest in-scope dense top-1 cosine − 0.02; picked on the same questions it is scored on",
+    "in_scope": {
+      "n": 4,
+      "min": 0.6692,
+      "min_ids": [
+        "q41"
+      ],
+      "p10": 0.67,
+      "p50": 0.69,
+      "refused": 0
+    },
+    "out_of_scope": {
+      "n": 1,
+      "caught": 1,
+      "caught_ids": [
+        "seed-07"
+      ],
+      "passed_ids": [],
+      "scores": {
+        "seed-07": 0.6454
+      }
+    }
+  },
+  "questions": [
+    {
+      "id": "seed-01",
+      "type": "lookup",
+      "in_scope": true,
+      "label_mode": "current",
+      "query": "Một tháng mình được chuyển tiền và thanh toán qua ví điện tử tối đa bao nhiêu?",
+      "mode": "current",
+      "query_source": "cache",
+      "top1_chunk": "40-2024-tt-nhnn-vbhn#d26",
+      "top1_cosine": 0.7739
+    },
+    {
+      "id": "seed-05",
+      "type": "temporal",
+      "in_scope": true,
+      "label_mode": "all",
+      "query": "Hồi trước đóng học phí, viện phí bằng ví điện tử có bị tính vào giới hạn 100 triệu một tháng không? Từ khi có Thông tư 41/2025 thì sao?",
+      "mode": "all",
+      "query_source": "llm",
+      "top1_chunk": "41-2025-tt-nhnn#d10",
+      "top1_cosine": 0.6967
+    },
+    {
+      "id": "seed-07",
+      "type": "out_of_scope",
+      "in_scope": false,
+      "label_mode": "current",
+      "query": "Tiền người khác chuyển vào ví điện tử của mình có phải đóng thuế thu nhập cá nhân không?",
+      "mode": "current",
+      "query_source": "llm",
+      "top1_chunk": "40-2024-tt-nhnn-vbhn#d20-k1",
+      "top1_cosine": 0.6454
+    },
+    {
+      "id": "seed-09",
+      "type": "false_premise",
+      "in_scope": true,
+      "label_mode": "current",
+      "query": "Sao ví điện tử của mình mỗi tháng chỉ được giao dịch có 50 triệu vậy?",
+      "mode": "current",
+      "query_source": "llm",
+      "top1_chunk": "40-2024-tt-nhnn-vbhn#d26",
+      "top1_cosine": 0.6761
+    },
+    {
+      "id": "q41",
+      "type": "partial",
+      "in_scope": true,
+      "label_mode": "current",
+      "query": "Rút tiền từ ví điện tử về tài khoản ngân hàng thì mất phí bao nhiêu? Luật có quy định mức phí cụ thể không?",
+      "mode": "current",
+      "query_source": "llm",
+      "top1_chunk": "40-2024-tt-nhnn-vbhn#d26",
+      "top1_cosine": 0.6692
+    }
+  ]
+}

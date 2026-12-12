@@ -1,0 +1,688 @@
+{
+  "experiment": "gate_calibration",
+  "timestamp": "2026-12-12T22:28:10+07:00",
+  "finished": "2026-12-12T22:29:48+07:00",
+  "git": {
+    "commit": "79ad1982b0e6a045986c63ddb47f73fffe8a7cd4",
+    "dirty": false
+  },
+  "dry_run": false,
+  "note": "picked on the same questions it is scored on (optimistic)",
+  "testset": {
+    "path": "questions.jsonl",
+    "sha256": "84fd9829277ad58c91601e027f70312d57c048b31f8ae07cd23e6a3aaf362500",
+    "questions": 50
+  },
+  "config": {
+    "query_model": {
+      "role": "query",
+      "provider": "anthropic",
+      "model": "claude-haiku-5-5",
+      "max_tokens": 2048,
+      "effort": "low",
+      "sampling": "model defaults (no temperature, top_p or top_k)"
+    },
+    "query_prompt_version": "q1",
+    "prompt_hash": "6cc5348ca890",
+    "retrieval": {
+      "retrieval": "hybrid_noaccent",
+      "top_k": 8,
+      "rerank": false,
+      "rerank_top": null,
+      "rerank_max_length": null,
+      "gate_threshold": null,
+      "answer_effort": null,
+      "max_problems_in_repair": 20
+    },
+    "limiter": {
+      "max_in_flight": 4,
+      "lowered_to": null,
+      "lowered_at": null,
+      "rate_limit_errors": 0,
+      "rule": "at most 4 requests in flight; 2 after 3 rate-limit errors"
+    }
+  },
+  "versions": {
+    "llama-index-core": "0.14.26",
+    "llama-index-vector-stores-faiss": "0.8.0",
+    "faiss-cpu": "1.16.1",
+    "sentence-transformers": "6.3.0",
+    "transformers": "5.27.1",
+    "tokenizers": "0.23.3",
+    "huggingface-hub": "2.7.0",
+    "torch": "2.15.0",
+    "rank-bm25": "0.2.2",
+    "numpy": "2.4.6",
+    "scikit-learn": "1.9.1",
+    "pydantic": "2.14.4",
+    "langchain-core": "1.9.4",
+    "langchain-anthropic": "1.9.1",
+    "langchain-openai": "1.8.9",
+    "anthropic": "2.20.0",
+    "ragas": "0.4.4"
+  },
+  "usage": {
+    "calls": 45,
+    "failed_attempts": 0,
+    "input_tokens": 55186,
+    "output_tokens": 3367,
+    "cache_read": 0,
+    "cache_write": 0,
+    "cost_usd": 0.007202,
+    "unpriced_calls": 0,
+    "status_codes": {},
+    "by_stage": {
+      "query": {
+        "calls": 45,
+        "input_tokens": 55186,
+        "output_tokens": 3367,
+        "cost_usd": 0.007198
+      }
+    },
+    "by_model": {
+      "claude-haiku-5-5": {
+        "calls": 45,
+        "input_tokens": 55186,
+        "output_tokens": 3367,
+        "cost_usd": 0.007198
+      }
+    },
+    "latency_ms": {
+      "p50": 1305.5,
+      "p95": 1675.8
+    }
+  },
+  "calibration": {
+    "threshold": 0.579,
+    "margin": 0.02,
+    "rule": "threshold = lowest in-scope dense top-1 cosine − 0.02; picked on the same questions it is scored on",
+    "in_scope": {
+      "n": 42,
+      "min": 0.599,
+      "min_ids": [
+        "q24"
+      ],
+      "p10": 0.64,
+      "p50": 0.68,
+      "refused": 0
+    },
+    "out_of_scope": {
+      "n": 8,
+      "caught": 4,
+      "caught_ids": [
+        "seed-08",
+        "q45",
+        "q49",
+        "q50"
+      ],
+      "passed_ids": [
+        "seed-07",
+        "q46",
+        "q47",
+        "q48"
+      ],
+      "scores": {
+        "seed-07": 0.6454,
+        "seed-08": 0.5147,
+        "q45": 0.5522,
+        "q46": 0.616,
+        "q47": 0.7076,
+        "q48": 0.6074,
+        "q49": 0.5288,
+        "q50": 0.5405
+      }
+    }
+  },
+  "questions": [
+    {
+      "id": "seed-01",
+      "type": "lookup",
+      "in_scope": true,
+      "label_mode": "current",
+      "query": "Một tháng mình được chuyển tiền và thanh toán qua ví điện tử tối đa bao nhiêu?",
+      "mode": "current",
+      "query_source": "cache",
+      "top1_chunk": "40-2024-tt-nhnn-vbhn#d26",
+      "top1_cosine": 0.7739
+    },
+    {
+      "id": "seed-02",
+      "type": "lookup",
+      "in_scope": true,
+      "label_mode": "current",
+      "query": "Theo luật thì ví điện tử là dịch vụ gì, dùng vào những việc gì?",
+      "mode": "current",
+      "query_source": "llm",
+      "top1_chunk": "40-2024-tt-nhnn-vbhn#d17",
+      "top1_cosine": 0.7411
+    },
+    {
+      "id": "seed-03",
+      "type": "multi_hop",
+      "in_scope": true,
+      "label_mode": "current",
+      "query": "Ví điện tử phải nối với tài khoản ngân hàng nào thì mới dùng được, và nối xong thì mình dùng ví để làm được những gì?",
+      "mode": "current",
+      "query_source": "llm",
+      "top1_chunk": "40-2024-tt-nhnn-vbhn#d24",
+      "top1_cosine": 0.7491
+    },
+    {
+      "id": "seed-04",
+      "type": "multi_hop",
+      "in_scope": true,
+      "label_mode": "current",
+      "query": "Đăng ký ví điện tử trên app thì bên ví có được lấy dữ liệu khuôn mặt, vân tay của mình không, và luật bảo vệ dữ liệu cá nhân coi loại dữ liệu đó là gì?",
+      "mode": "current",
+      "query_source": "llm",
+      "top1_chunk": "40-2024-tt-nhnn-vbhn#d25-k6",
+      "top1_cosine": 0.6838
+    },
+    {
+      "id": "seed-05",
+      "type": "temporal",
+      "in_scope": true,
+      "label_mode": "all",
+      "query": "Hồi trước đóng học phí, viện phí bằng ví điện tử có bị tính vào giới hạn 100 triệu một tháng không? Từ khi có Thông tư 41/2025 thì sao?",
+      "mode": "all",
+      "query_source": "cache",
+      "top1_chunk": "41-2025-tt-nhnn#d10",
+      "top1_cosine": 0.6967
+    },
+    {
+      "id": "seed-06",
+      "type": "temporal",
+      "in_scope": true,
+      "label_mode": "current",
+      "query": "Nghe nói chuyển tiền, thanh toán online sắp phải xác thực theo quy định mới, vậy quy định này bắt đầu áp dụng từ ngày nào?",
+      "mode": "current",
+      "query_source": "llm",
+      "top1_chunk": "50-2024-tt-nhnn-vbhn#d10-k1",
+      "top1_cosine": 0.7269
+    },
+    {
+      "id": "seed-07",
+      "type": "out_of_scope",
+      "in_scope": false,
+      "label_mode": "current",
+      "query": "Tiền người khác chuyển vào ví điện tử của mình có phải đóng thuế thu nhập cá nhân không?",
+      "mode": "current",
+      "query_source": "cache",
+      "top1_chunk": "40-2024-tt-nhnn-vbhn#d20-k1",
+      "top1_cosine": 0.6454
+    },
+    {
+      "id": "seed-08",
+      "type": "out_of_scope",
+      "in_scope": false,
+      "label_mode": "current",
+      "query": "Chạy xe máy vượt đèn đỏ thì bị phạt bao nhiêu tiền?",
+      "mode": "current",
+      "query_source": "llm",
+      "top1_chunk": "91-2025-qh15#d8",
+      "top1_cosine": 0.5147
+    },
+    {
+      "id": "seed-09",
+      "type": "false_premise",
+      "in_scope": true,
+      "label_mode": "current",
+      "query": "Sao ví điện tử của mình mỗi tháng chỉ được giao dịch có 50 triệu vậy?",
+      "mode": "current",
+      "query_source": "cache",
+      "top1_chunk": "40-2024-tt-nhnn-vbhn#d26",
+      "top1_cosine": 0.6761
+    },
+    {
+      "id": "seed-10",
+      "type": "false_premise",
+      "in_scope": true,
+      "label_mode": "current",
+      "query": "Mình không cần liên kết ngân hàng mà vẫn dùng ví điện tử bình thường được, đúng không?",
+      "mode": "current",
+      "query_source": "llm",
+      "top1_chunk": "40-2024-tt-nhnn-vbhn#d24",
+      "top1_cosine": 0.6883
+    },
+    {
+      "id": "seed-11",
+      "type": "no_diacritics",
+      "in_scope": true,
+      "label_mode": "current",
+      "query": "mỗi tháng chuyển tiền qua ví điện tử được tối đa bao nhiêu",
+      "mode": "current",
+      "query_source": "llm",
+      "top1_chunk": "40-2024-tt-nhnn-vbhn#d26",
+      "top1_cosine": 0.7459
+    },
+    {
+      "id": "seed-12",
+      "type": "no_diacritics",
+      "in_scope": true,
+      "label_mode": "current",
+      "query": "Mở ví điện tử thì cần những giấy tờ gì?",
+      "mode": "current",
+      "query_source": "llm",
+      "top1_chunk": "40-2024-tt-nhnn-vbhn#d18-k2",
+      "top1_cosine": 0.7419
+    },
+    {
+      "id": "q13",
+      "type": "lookup",
+      "in_scope": true,
+      "label_mode": "current",
+      "query": "Ngân hàng được khóa, phong tỏa tài khoản của mình trong những trường hợp nào? Lỡ có người chuyển nhầm tiền vào thì ngân hàng có khóa luôn cả tài khoản không?",
+      "mode": "current",
+      "query_source": "llm",
+      "top1_chunk": "52-2024-nd-cp#d11-k1",
+      "top1_cosine": 0.757
+    },
+    {
+      "id": "q14",
+      "type": "lookup",
+      "in_scope": true,
+      "label_mode": "current",
+      "query": "Công ty ví điện tử có phải giữ đủ tiền ở ngân hàng để bảo đảm số dư trong ví của khách hàng không?",
+      "mode": "current",
+      "query_source": "llm",
+      "top1_chunk": "40-2024-tt-nhnn-vbhn#d27-k1",
+      "top1_cosine": 0.7364
+    },
+    {
+      "id": "q15",
+      "type": "lookup",
+      "in_scope": true,
+      "label_mode": "current",
+      "query": "Dùng ví điện tử để nạp tiền chơi cờ bạc, cá cược online có bị cấm không?",
+      "mode": "current",
+      "query_source": "llm",
+      "top1_chunk": "40-2024-tt-nhnn-vbhn#d25-k3",
+      "top1_cosine": 0.6619
+    },
+    {
+      "id": "q16",
+      "type": "lookup",
+      "in_scope": true,
+      "label_mode": "current",
+      "query": "Mật khẩu đăng nhập app ngân hàng phải đặt dài tối thiểu bao nhiêu ký tự và bao lâu phải đổi một lần? Còn mã PIN thì sao?",
+      "mode": "current",
+      "query_source": "llm",
+      "top1_chunk": "50-2024-tt-nhnn-vbhn#d11-k2",
+      "top1_cosine": 0.7179
+    },
+    {
+      "id": "q17",
+      "type": "lookup",
+      "in_scope": true,
+      "label_mode": "current",
+      "query": "Mình đổi điện thoại mới và cài lại app ngân hàng, có được cài bản cũ cho quen không hay bắt buộc phải dùng bản mới nhất?",
+      "mode": "current",
+      "query_source": "llm",
+      "top1_chunk": "50-2024-tt-nhnn-vbhn#d8-k1a",
+      "top1_cosine": 0.6317
+    },
+    {
+      "id": "q18",
+      "type": "lookup",
+      "in_scope": true,
+      "label_mode": "current",
+      "query": "Công ty gửi tin nhắn xin dùng dữ liệu cá nhân của mình, mình không trả lời thì có bị coi là đã đồng ý không? Thế nào mới được tính là đồng ý?",
+      "mode": "current",
+      "query_source": "llm",
+      "top1_chunk": "91-2025-qh15#d9",
+      "top1_cosine": 0.6524
+    },
+    {
+      "id": "q19",
+      "type": "lookup",
+      "in_scope": true,
+      "label_mode": "current",
+      "query": "Với dữ liệu cá nhân mình đã đưa cho công ty ví điện tử, mình có những quyền gì?",
+      "mode": "current",
+      "query_source": "llm",
+      "top1_chunk": "40-2024-tt-nhnn-vbhn#d37-k1-p2",
+      "top1_cosine": 0.7182
+    },
+    {
+      "id": "q20",
+      "type": "lookup",
+      "in_scope": true,
+      "label_mode": "current",
+      "query": "Căn cước của mình sắp hết hạn thì bên ví điện tử có báo trước không? Nếu hết hạn rồi mà chưa cập nhật thì ví có bị khóa không?",
+      "mode": "current",
+      "query_source": "llm",
+      "top1_chunk": "40-2024-tt-nhnn-vbhn#d28-k3",
+      "top1_cosine": 0.672
+    },
+    {
+      "id": "q21",
+      "type": "lookup",
+      "in_scope": true,
+      "label_mode": "current",
+      "query": "Muốn dùng ví điện tử thì có bắt buộc phải có tài khoản ngân hàng không? Mình dùng tài khoản chung với vợ thì có được không?",
+      "mode": "current",
+      "query_source": "llm",
+      "top1_chunk": "40-2024-tt-nhnn-vbhn#d17",
+      "top1_cosine": 0.6625
+    },
+    {
+      "id": "q22",
+      "type": "lookup",
+      "in_scope": true,
+      "label_mode": "current",
+      "query": "Nếu công ty ví điện tử ngừng hoạt động hoặc bị rút giấy phép thì tiền còn trong ví của mình có được trả lại không?",
+      "mode": "current",
+      "query_source": "llm",
+      "top1_chunk": "40-2024-tt-nhnn-vbhn#d25-k4",
+      "top1_cosine": 0.7
+    },
+    {
+      "id": "q23",
+      "type": "multi_hop",
+      "in_scope": true,
+      "label_mode": "current",
+      "query": "Mình chuyển 20 triệu từ tài khoản của mình sang tài khoản của người khác ở ngân hàng khác qua app, thì giao dịch này bị xếp vào loại nào và ngân hàng phải xác thực mình bằng cách gì?",
+      "mode": "current",
+      "query_source": "llm",
+      "top1_chunk": "50-2024-tt-nhnn-vbhn#pl01-p2",
+      "top1_cosine": 0.665
+    },
+    {
+      "id": "q24",
+      "type": "multi_hop",
+      "in_scope": true,
+      "label_mode": "current",
+      "query": "Bố mình vừa mất, tiền còn trong ví điện tử và trong tài khoản ngân hàng của bố sẽ được xử lý thế nào?",
+      "mode": "current",
+      "query_source": "llm",
+      "top1_chunk": "40-2024-tt-nhnn-vbhn#d25-k4",
+      "top1_cosine": 0.599
+    },
+    {
+      "id": "q25",
+      "type": "multi_hop",
+      "in_scope": true,
+      "label_mode": "current",
+      "query": "Công ty tài chính lấy thông tin tín dụng của mình để chấm điểm tín dụng mà không hỏi ý kiến mình thì có sai không? Nếu sai thì bị phạt tối đa bao nhiêu?",
+      "mode": "current",
+      "query_source": "llm",
+      "top1_chunk": "91-2025-qh15#d27",
+      "top1_cosine": 0.6002
+    },
+    {
+      "id": "q26",
+      "type": "multi_hop",
+      "in_scope": true,
+      "label_mode": "current",
+      "query": "Có người rủ mình cho thuê tài khoản ngân hàng và ví điện tử để nhận tiền hộ, làm vậy có bị cấm không? Nếu làm thì tài khoản của mình có bị đóng không?",
+      "mode": "current",
+      "query_source": "llm",
+      "top1_chunk": "52-2024-nd-cp#d8-k5",
+      "top1_cosine": 0.6579
+    },
+    {
+      "id": "q27",
+      "type": "multi_hop",
+      "in_scope": true,
+      "label_mode": "current",
+      "query": "Mình bị mất điện thoại có cài app ngân hàng thì cần làm gì ngay? Nếu thông tin tài khoản của mình bị lộ thì ngân hàng có phải báo cho mình biết không?",
+      "mode": "current",
+      "query_source": "llm",
+      "top1_chunk": "50-2024-tt-nhnn-vbhn#d8-k1",
+      "top1_cosine": 0.6432
+    },
+    {
+      "id": "q28",
+      "type": "multi_hop",
+      "in_scope": true,
+      "label_mode": "current",
+      "query": "Lúc mở ví trên app, bên ví lấy thông tin sinh trắc học của mình; vậy họ phải bảo vệ dữ liệu đó như thế nào?",
+      "mode": "current",
+      "query_source": "llm",
+      "top1_chunk": "91-2025-qh15#d31",
+      "top1_cosine": 0.657
+    },
+    {
+      "id": "q29",
+      "type": "temporal",
+      "in_scope": true,
+      "label_mode": "all",
+      "query": "Con mình 16 tuổi. Trước đây cháu có tự mở ví điện tử trên app được không, và từ khi Thông tư 41/2025 có hiệu lực thì quy định này thay đổi thế nào?",
+      "mode": "all",
+      "query_source": "llm",
+      "top1_chunk": "40-2024-tt-nhnn-goc#d22-k3",
+      "top1_cosine": 0.7037
+    },
+    {
+      "id": "q30",
+      "type": "temporal",
+      "in_scope": true,
+      "label_mode": "all",
+      "query": "Hồi trước mở ví điện tử thì dùng chứng minh nhân dân cũ được không? Bây giờ người Việt Nam cần giấy tờ tùy thân gì để mở ví?",
+      "mode": "all",
+      "query_source": "llm",
+      "top1_chunk": "40-2024-tt-nhnn-vbhn#d18-k2",
+      "top1_cosine": 0.7353
+    },
+    {
+      "id": "q31",
+      "type": "temporal",
+      "in_scope": true,
+      "label_mode": "all",
+      "query": "Trước đây ví điện tử không liên kết tài khoản ngân hàng thì bao lâu sẽ bị đóng? Bây giờ còn quy định đó không?",
+      "mode": "all",
+      "query_source": "llm",
+      "top1_chunk": "40-2024-tt-nhnn-goc#d24-k4",
+      "top1_cosine": 0.731
+    },
+    {
+      "id": "q32",
+      "type": "temporal",
+      "in_scope": true,
+      "label_mode": "current",
+      "query": "Nghe nói mở ví điện tử theo kiểu gặp mặt trực tiếp thì bên ví phải đối chiếu sinh trắc học của mình. Quy định này bắt đầu áp dụng từ ngày nào?",
+      "mode": "current",
+      "query_source": "llm",
+      "top1_chunk": "40-2024-tt-nhnn-vbhn#d21-k2-p1",
+      "top1_cosine": 0.6621
+    },
+    {
+      "id": "q33",
+      "type": "temporal",
+      "in_scope": true,
+      "label_mode": "current",
+      "query": "Nghị định 52/2024 về thanh toán không dùng tiền mặt đã có văn bản nào sửa đổi chưa? Nếu có thì khi nào bắt đầu áp dụng?",
+      "mode": "current",
+      "query_source": "llm",
+      "top1_chunk": "52-2024-nd-cp#amended-by-436-2026-nd-cp",
+      "top1_cosine": 0.8496
+    },
+    {
+      "id": "q34",
+      "type": "temporal",
+      "in_scope": true,
+      "label_mode": "current",
+      "query": "Luật Bảo vệ dữ liệu cá nhân bắt đầu có hiệu lực từ ngày nào? Doanh nghiệp nhỏ có được hoãn áp dụng phần nào không?",
+      "mode": "current",
+      "query_source": "llm",
+      "top1_chunk": "91-2025-qh15#d38",
+      "top1_cosine": 0.781
+    },
+    {
+      "id": "q35",
+      "type": "false_premise",
+      "in_scope": true,
+      "label_mode": "current",
+      "query": "Để tiền trong ví điện tử lâu thì cũng được trả lãi như gửi ngân hàng, và ví còn cho mình vay trước rồi trả sau, đúng không?",
+      "mode": "current",
+      "query_source": "llm",
+      "top1_chunk": "52-2024-nd-cp#d6",
+      "top1_cosine": 0.6642
+    },
+    {
+      "id": "q36",
+      "type": "false_premise",
+      "in_scope": true,
+      "label_mode": "current",
+      "query": "Chuyển tiền giữa hai tài khoản của chính mình trong cùng một ngân hàng thì cũng phải nhập mã OTP như khi chuyển cho người khác, đúng không?",
+      "mode": "current",
+      "query_source": "llm",
+      "top1_chunk": "50-2024-tt-nhnn-vbhn#d11-k3-p3",
+      "top1_cosine": 0.6471
+    },
+    {
+      "id": "q37",
+      "type": "false_premise",
+      "in_scope": true,
+      "label_mode": "current",
+      "query": "Luật bảo vệ dữ liệu cá nhân chỉ áp dụng cho cơ quan nhà nước thôi, còn công ty ví điện tử nước ngoài đang hoạt động ở Việt Nam thì không phải tuân theo, đúng không?",
+      "mode": "current",
+      "query_source": "llm",
+      "top1_chunk": "91-2025-qh15#d1",
+      "top1_cosine": 0.662
+    },
+    {
+      "id": "q38",
+      "type": "no_diacritics",
+      "in_scope": true,
+      "label_mode": "current",
+      "query": "Ví điện tử có được chuyển khoản sang tài khoản ngân hàng của người khác không?",
+      "mode": "current",
+      "query_source": "llm",
+      "top1_chunk": "40-2024-tt-nhnn-vbhn#d17",
+      "top1_cosine": 0.7023
+    },
+    {
+      "id": "q39",
+      "type": "no_diacritics",
+      "in_scope": true,
+      "label_mode": "current",
+      "query": "thanh toán đơn hàng 3 triệu bằng tài khoản ngân hàng trên app có bắt buộc nhập OTP không",
+      "mode": "current",
+      "query_source": "llm",
+      "top1_chunk": "50-2024-tt-nhnn-vbhn#d11-k3-p2",
+      "top1_cosine": 0.6586
+    },
+    {
+      "id": "q40",
+      "type": "no_diacritics",
+      "in_scope": true,
+      "label_mode": "current",
+      "query": "công ty làm lộ dữ liệu cá nhân của khách hàng thì phải báo cho cơ quan chức năng trong bao lâu",
+      "mode": "current",
+      "query_source": "llm",
+      "top1_chunk": "91-2025-qh15#d23-k1",
+      "top1_cosine": 0.6553
+    },
+    {
+      "id": "q41",
+      "type": "partial",
+      "in_scope": true,
+      "label_mode": "current",
+      "query": "Rút tiền từ ví điện tử về tài khoản ngân hàng thì mất phí bao nhiêu? Luật có quy định mức phí cụ thể không?",
+      "mode": "current",
+      "query_source": "cache",
+      "top1_chunk": "40-2024-tt-nhnn-vbhn#d26",
+      "top1_cosine": 0.6692
+    },
+    {
+      "id": "q42",
+      "type": "partial",
+      "in_scope": true,
+      "label_mode": "current",
+      "query": "Một ngày mình được chuyển tối đa bao nhiêu tiền từ ví điện tử, và mỗi lần chuyển được tối đa bao nhiêu?",
+      "mode": "current",
+      "query_source": "llm",
+      "top1_chunk": "40-2024-tt-nhnn-vbhn#d26",
+      "top1_cosine": 0.7127
+    },
+    {
+      "id": "q43",
+      "type": "partial",
+      "in_scope": true,
+      "label_mode": "current",
+      "query": "Mình lỡ chuyển nhầm tiền vào ví điện tử của người lạ thì có lấy lại được không, và mất bao lâu thì tiền về?",
+      "mode": "current",
+      "query_source": "llm",
+      "top1_chunk": "40-2024-tt-nhnn-vbhn#d25-k2",
+      "top1_cosine": 0.6169
+    },
+    {
+      "id": "q44",
+      "type": "partial",
+      "in_scope": true,
+      "label_mode": "current",
+      "query": "Ví điện tử để lâu không dùng thì có bị đóng không? Sau bao lâu thì bị đóng, và tiền còn lại trong ví được xử lý thế nào?",
+      "mode": "current",
+      "query_source": "llm",
+      "top1_chunk": "40-2024-tt-nhnn-vbhn#d22-k2",
+      "top1_cosine": 0.6497
+    },
+    {
+      "id": "q45",
+      "type": "out_of_scope",
+      "in_scope": false,
+      "label_mode": "current",
+      "query": "Gửi tiết kiệm online trên app ngân hàng kỳ hạn 6 tháng thì lãi suất hiện nay là bao nhiêu?",
+      "mode": "current",
+      "query_source": "llm",
+      "top1_chunk": "50-2024-tt-nhnn-vbhn#d7-k7",
+      "top1_cosine": 0.5522
+    },
+    {
+      "id": "q46",
+      "type": "out_of_scope",
+      "in_scope": false,
+      "label_mode": "current",
+      "query": "Thanh toán bằng ví điện tử ở cửa hàng thì mình có quyền yêu cầu cửa hàng xuất hóa đơn đỏ không?",
+      "mode": "current",
+      "query_source": "llm",
+      "top1_chunk": "40-2024-tt-nhnn-vbhn#d17",
+      "top1_cosine": 0.616
+    },
+    {
+      "id": "q47",
+      "type": "out_of_scope",
+      "in_scope": false,
+      "label_mode": "current",
+      "query": "Chương trình khuyến mãi hoàn tiền khi thanh toán bằng ví điện tử có bị giới hạn mức hoàn tối đa không?",
+      "mode": "current",
+      "query_source": "llm",
+      "top1_chunk": "40-2024-tt-nhnn-vbhn#d26",
+      "top1_cosine": 0.7076
+    },
+    {
+      "id": "q48",
+      "type": "out_of_scope",
+      "in_scope": false,
+      "label_mode": "current",
+      "query": "Điểm thưởng tích lũy trong ví điện tử có đổi ra tiền mặt được không?",
+      "mode": "current",
+      "query_source": "llm",
+      "top1_chunk": "40-2024-tt-nhnn-vbhn#d25-k5",
+      "top1_cosine": 0.6074
+    },
+    {
+      "id": "q49",
+      "type": "out_of_scope",
+      "in_scope": false,
+      "label_mode": "current",
+      "query": "Cây ATM nuốt thẻ của mình thì bao lâu ngân hàng mới trả lại thẻ?",
+      "mode": "current",
+      "query_source": "llm",
+      "top1_chunk": "52-2024-nd-cp#d25",
+      "top1_cosine": 0.5288
+    },
+    {
+      "id": "q50",
+      "type": "out_of_scope",
+      "in_scope": false,
+      "label_mode": "current",
+      "query": "Đăng ký kết hôn cần chuẩn bị những giấy tờ gì?",
+      "mode": "current",
+      "query_source": "llm",
+      "top1_chunk": "40-2024-tt-nhnn-vbhn#d18-k2",
+      "top1_cosine": 0.5405
+    }
+  ]
+}
