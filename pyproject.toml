@@ -7,6 +7,8 @@ requires-python = ">=3.11,<3.12"
 dependencies = [
     "faiss-cpu>=1.16.1",
     "httpx>=0.29.0",
+    "langchain-anthropic>=1.9.1",
+    "langchain-openai>=1.8.9",
     "llama-index-core>=0.14.26",
     "llama-index-vector-stores-faiss>=0.8.0",
     "psutil>=7.2.2",
@@ -14,6 +16,7 @@ dependencies = [
     "pymupdf>=2.2",
     "python-docx>=1.2.0",
     "pyyaml>=6.0.4",
+    "ragas>=0.4.4",
     "rank-bm25>=0.2.2",
     "sentence-transformers>=6.3.0",
 ]
@@ -34,3 +37,7 @@ select = ["E", "F", "W", "I", "UP", "B", "SIM"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+filterwarnings = [
+    # llama-index's LangChain bridge imports langchain-community (installed with ragas); not used.
+    "ignore:`langchain-community` is being sunset:DeprecationWarning",
+]
