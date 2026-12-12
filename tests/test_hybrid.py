@@ -157,3 +157,32 @@ def test_a_given_query_embedding_skips_the_embedder(tiny_index):
 def test_k_limits_the_results(tiny_index):
     index, embedder, reranker = tiny_index
     assert len(retriever(index, embedder, reranker, k=2).retrieve("ví điện tử")) == 2
+
+
+def test_rerank_top_reranks_only_the_first_n_and_keeps_the_rest_in_fused_order(tiny_index):
+    index, embedder, reranker = tiny_index
+    query = "dữ liệu sinh trắc học là gì"
+    full = retriever(index, embedder, reranker, use_reranker=True, k=10)
+    full.retrieve(query)
+    fused = [c for c, _ in full.last_trace.fused]
+    assert len(fused) > 3
+
+    top = retriever(index, embedder, reranker, use_reranker=True, k=10, rerank_top=2)
+    nodes = top.retrieve(query)
+    trace = top.last_trace
+    assert trace.rerank_pairs == 2
+    assert {c for c, _ in trace.reranked} == set(fused[:2])
+    ids = [n.node.node_id for n in nodes]
+    assert sorted(ids[:2]) == sorted(fused[:2]) and ids[2:] == fused[2 : len(ids)]
+    assert [c for c, _ in trace.ordered] == ids  # k covers every candidate here
+    assert top.settings()["rerank_top"] == 2
+    with pytest.raises(ValueError):
+        retriever(index, embedder, reranker, use_reranker=True, rerank_top=0)
+
+
+def test_rerank_max_length_reaches_the_model(tiny_index):
+    index, embedder, reranker = tiny_index
+    r = retriever(index, embedder, reranker, use_reranker=True, rerank_max_length=3)
+    r.retrieve("hạn mức giao dịch")
+    assert reranker._model.max_lengths[-1] == 3
+    assert r.settings()["rerank_max_length"] == 3

@@ -2,6 +2,9 @@
 
 The model loads on first use. Pairs are sorted by length before batching (less padding) and the
 scores are put back in input order. Scores are the model's sigmoid outputs, in [0, 1].
+
+score(..., max_length=L) truncates each pair to L tokens for that call only (sentence-transformers
+`processing_kwargs`), so one loaded model serves several token budgets.
 """
 
 from __future__ import annotations
@@ -59,15 +62,22 @@ class Reranker:
         """The Hugging Face commit of the model in the local cache, when known."""
         return hf_revision(self.model_name)
 
-    def score(self, query: str, texts: list[str]) -> np.ndarray:
-        """One score per text, in the order given."""
+    def score(self, query: str, texts: list[str], max_length: int | None = None) -> np.ndarray:
+        """One score per text, in the order given. `max_length` (tokens per pair) overrides the
+        model's own limit for this call only."""
         if not texts:
             return np.zeros(0, dtype=np.float32)
         model = self.load()
         order = sorted(range(len(texts)), key=lambda i: len(texts[i]))
         pairs = [(query, texts[i]) for i in order]
+        extra = {}
+        if max_length is not None:
+            text_kwargs = {"max_length": max_length, "truncation": "longest_first"}
+            extra["processing_kwargs"] = {"text": text_kwargs}
         start = time.perf_counter()
-        sorted_scores = model.predict(pairs, batch_size=self.batch_size, show_progress_bar=False)
+        sorted_scores = model.predict(
+            pairs, batch_size=self.batch_size, show_progress_bar=False, **extra
+        )
         self.stats["seconds"] += time.perf_counter() - start
         self.stats["calls"] += 1
         self.stats["pairs"] += len(pairs)

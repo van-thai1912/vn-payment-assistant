@@ -6,6 +6,7 @@ Usage:
     uv run python -m retrieval.search "q1" --no-rerank --bm25-tokenizer pyvi --index fixed
     uv run python -m retrieval.search --download-only               # fetch both models only
     uv run python -m retrieval.search "q1" "q2" --staged --report   # one model at a time
+    uv run python -m retrieval.search "q1" --rerank-top 10 --rerank-max-length 512
 
 Live mode, the default, loads bge-m3 and the reranker up front and keeps both in memory, as a
 server would.
@@ -184,6 +185,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-accent-insensitive", action="store_true")
     parser.add_argument("--bm25-tokenizer", choices=BM25_TOKENIZERS, default="syllable")
     parser.add_argument("--candidates", type=int, default=CANDIDATES)
+    parser.add_argument("--rerank-top", type=int, default=None, help="rerank only the first N")
+    parser.add_argument(
+        "--rerank-max-length", type=int, default=None, help="reranker tokens per pair"
+    )
     parser.add_argument("--device", default="auto")
     parser.add_argument("--staged", action="store_true", help="one model at a time (measuring)")
     parser.add_argument("--report", action="store_true", help="write eval/reports/search_*.json")
@@ -225,6 +230,8 @@ def main(argv: list[str] | None = None) -> int:
         accent_insensitive=not args.no_accent_insensitive,
         use_reranker=not args.no_rerank,
         candidates=args.candidates,
+        rerank_top=args.rerank_top,
+        rerank_max_length=args.rerank_max_length,
     )
     print(f"{measurement} measurement on {embedder.device if embedder else 'cpu'}")
 
@@ -260,7 +267,9 @@ def main(argv: list[str] | None = None) -> int:
                 **retriever.settings(),
                 "embedding_model": embedder.model_name if embedder else None,
                 "reranker_model": reranker.model_name if reranker else None,
-                "reranker_max_length": reranker.max_length if reranker else None,
+                "reranker_max_length": (
+                    (args.rerank_max_length or reranker.max_length) if reranker else None
+                ),
                 "batch_sizes": {
                     "embedder": embedder.batch_size if embedder else None,
                     "reranker": reranker.batch_size if reranker else None,

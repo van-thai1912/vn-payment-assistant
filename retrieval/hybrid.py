@@ -6,7 +6,9 @@ Stages (each can be switched off for ablations):
 2. BM25: the chosen tokenizer's index, or the accent-free index when `accent_insensitive` is on
    and the query has no Vietnamese diacritics; mode filter; top `candidates` with a score above 0;
 3. fusion: reciprocal rank fusion of the two lists (k = 60) when both stages ran;
-4. rerank: the cross-encoder scores every fused candidate; the top k are returned.
+4. rerank: the cross-encoder scores the fused candidates (all of them, or only the first
+   `rerank_top`, at the reranker's own max_length or `rerank_max_length` tokens); the rest keep
+   their fused order below the reranked ones; the top k are returned.
 
 Modes: "all" searches everything. "current" leaves out documents that are superseded inside the
 corpus (superseded_slugs), derived from data/metadata.yaml. Note chunks stay in both modes.
@@ -190,6 +192,7 @@ class RetrievalTrace:
     fused_by: str = "rrf"
     reranked: list[tuple[str, float]] = field(default_factory=list)
     rerank_pairs: int = 0
+    ordered: list[tuple[str, float]] = field(default_factory=list)  # every candidate, final order
     results: list[tuple[str, float]] = field(default_factory=list)
 
     @property
@@ -221,6 +224,8 @@ class HybridRetriever(BaseRetriever):
         use_reranker: bool = True,
         candidates: int = CANDIDATES,
         rrf_k: int = RRF_K,
+        rerank_top: int | None = None,
+        rerank_max_length: int | None = None,
         callback_manager: CallbackManager | None = None,
     ) -> None:
         if mode not in MODES:
@@ -233,6 +238,8 @@ class HybridRetriever(BaseRetriever):
             raise ValueError(f"index {index.name!r} has no {NOACCENT!r} BM25 index")
         if use_reranker and reranker is None:
             raise ValueError("use_reranker needs a reranker")
+        if rerank_top is not None and rerank_top < 1:
+            raise ValueError("rerank_top must be at least 1")
         super().__init__(callback_manager=callback_manager)
         self.index = index
         self.embedder = embedder
@@ -246,6 +253,8 @@ class HybridRetriever(BaseRetriever):
         self.use_reranker = use_reranker
         self.candidates = candidates
         self.rrf_k = rrf_k
+        self.rerank_top = rerank_top
+        self.rerank_max_length = rerank_max_length
         self.last_trace: RetrievalTrace | None = None
 
     def settings(self) -> dict[str, Any]:
@@ -260,6 +269,8 @@ class HybridRetriever(BaseRetriever):
             "use_reranker": self.use_reranker,
             "candidates": self.candidates,
             "rrf_k": self.rrf_k,
+            "rerank_top": self.rerank_top,
+            "rerank_max_length": self.rerank_max_length,
         }
 
     def _bm25_name(self, query: str) -> str:
@@ -317,20 +328,24 @@ class HybridRetriever(BaseRetriever):
         return trace
 
     def finish(self, trace: RetrievalTrace) -> list[NodeWithScore]:
-        """Rerank the fused candidates (when switched on) and return the top k."""
+        """Rerank the fused candidates (when switched on) and return the top k. With rerank_top,
+        only the first N fused candidates are reranked; the others follow in fused order, with
+        their fusion scores."""
         ordered = trace.fused
         if self.use_reranker and trace.fused:
             assert self.reranker is not None
-            ids = [chunk_id for chunk_id, _ in trace.fused]
+            head = trace.fused[: self.rerank_top] if self.rerank_top else trace.fused
+            ids = [chunk_id for chunk_id, _ in head]
             texts = [self.index.nodes[c].get_content(metadata_mode=MetadataMode.NONE) for c in ids]
             start = time.perf_counter()
-            scores = self.reranker.score(trace.query, texts)
+            scores = self.reranker.score(trace.query, texts, max_length=self.rerank_max_length)
             trace.timings_ms["rerank"] = _ms(start)
             trace.rerank_pairs = len(ids)
             fused_rank = {chunk_id: rank for rank, chunk_id in enumerate(ids)}
             pairs = zip(ids, (float(s) for s in scores), strict=True)
             trace.reranked = sorted(pairs, key=lambda item: (-item[1], fused_rank[item[0]]))
-            ordered = trace.reranked
+            ordered = [*trace.reranked, *trace.fused[len(ids) :]]
+        trace.ordered = ordered
         trace.results = ordered[: self.k]
         self.last_trace = trace
         stage_ranks = {

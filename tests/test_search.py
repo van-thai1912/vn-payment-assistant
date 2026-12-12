@@ -27,3 +27,12 @@ def test_stage_line_shows_reranked_pairs(tiny_index):
     line = stage_line(retriever.last_trace)
     assert f"({retriever.last_trace.rerank_pairs} pairs)" in line
     assert line.startswith("embed ")
+
+
+def test_staged_equals_live_with_a_rerank_budget(tiny_index):
+    index, embedder, reranker = tiny_index
+    retriever = HybridRetriever(index, embedder, reranker, k=3, rerank_top=2, rerank_max_length=8)
+    live = run_live(retriever, QUERIES, Steps())
+    staged = run_staged(retriever, QUERIES, Steps())
+    assert ranking(staged) == ranking(live)
+    assert all(trace.rerank_pairs == 2 for _, _, trace in staged)

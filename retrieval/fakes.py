@@ -44,17 +44,23 @@ class FakeSentenceModel:
 
 
 class FakeCrossEncoder:
-    """predict() like CrossEncoder.predict: one score in [0, 1] per (query, text) pair."""
+    """predict() like CrossEncoder.predict: one score in [0, 1] per (query, text) pair. A
+    processing_kwargs max_length keeps only that many words of the text, as truncation would."""
 
     def __init__(self) -> None:
         self.calls = 0
         self.pairs_seen = 0
+        self.max_lengths: list[int | None] = []
 
-    def predict(self, pairs: list[tuple[str, str]], **_: Any) -> np.ndarray:
+    def predict(self, pairs: list[tuple[str, str]], **kwargs: Any) -> np.ndarray:
         self.calls += 1
         self.pairs_seen += len(pairs)
+        max_length = ((kwargs.get("processing_kwargs") or {}).get("text") or {}).get("max_length")
+        self.max_lengths.append(max_length)
         scores = []
         for query, text in pairs:
+            if max_length is not None:
+                text = " ".join(text.split()[:max_length])
             wanted = set(syllable_tokens(query))
             found = set(syllable_tokens(text))
             scores.append(len(wanted & found) / len(wanted) if wanted else 0.0)
