@@ -57,6 +57,7 @@ TOP_K = 8
 RERANK_TOP = 10
 RERANK_MAX_LENGTH = 512
 MAX_PROBLEMS = 20  # problems listed in the repair prompt
+WARMUP_TEXT = "khởi động mô hình"
 # Calibrated on test set v1 (eval/gate_calibration.py); None switches the gate off.
 GATE_THRESHOLD: float | None = None
 STATUSES = (
@@ -150,6 +151,29 @@ class AnswerResult:
         return asdict(self)
 
 
+CONTEXT_META = ("slug", "doc_id", "kind", "article", "clause", "appendix", "part", "doc_status")
+
+
+def context_entry(chunk: ContextChunk) -> dict[str, Any]:
+    """A context chunk for reports: its number, id, the metadata gold matching needs, and the
+    rendered text the model saw."""
+    entry: dict[str, Any] = {"n": chunk.n, "chunk_id": chunk.chunk_id}
+    entry.update({key: chunk.meta.get(key) for key in CONTEXT_META})
+    entry["status"] = chunk.status
+    entry["text"] = chunk.text
+    return entry
+
+
+def context_from_entries(entries: Sequence[dict[str, Any]]) -> list[ContextChunk]:
+    """ContextChunk objects back from report entries (for rescoring saved answers)."""
+    chunks = []
+    for e in entries:
+        meta = {key: e.get(key) for key in CONTEXT_META}
+        meta["chunk_id"] = e["chunk_id"]
+        chunks.append(ContextChunk(e["n"], e["chunk_id"], meta, e["text"], e.get("status", "")))
+    return chunks
+
+
 def _ms(start: float) -> float:
     return round((time.perf_counter() - start) * 1000.0, 1)
 
@@ -232,7 +256,19 @@ class AnswerPipeline:
         self.limiter = limiter
         self.today = today
         self.call_options = call_options or {}
+        self.load_seconds: float | None = None
         self._retrieval_lock = threading.Lock()
+
+    def warm_up(self) -> float:
+        """Load bge-m3 (and the reranker) and encode once, so query timings exclude loading."""
+        start = time.perf_counter()
+        self.embedder.load()
+        self.embedder.encode([WARMUP_TEXT], use_cache=False)
+        if self.rerank and self.reranker is not None:
+            self.reranker.load()
+            self.reranker.score(WARMUP_TEXT, [WARMUP_TEXT])
+        self.load_seconds = round(time.perf_counter() - start, 2)
+        return self.load_seconds
 
     def settings(self) -> dict[str, Any]:
         return {
@@ -338,7 +374,7 @@ class AnswerPipeline:
             answerability=None,
             gate=gate_info,
             query=query.to_dict(),
-            context=[{"n": c.n, "chunk_id": c.chunk_id, "text": c.text} for c in context],
+            context=[context_entry(c) for c in context],
             retrieval=retrieval,
             timings_ms=timings,
         )
@@ -422,8 +458,10 @@ def load_pipeline(
     gate_threshold: float | None = GATE_THRESHOLD,
     run: str = "answer",
     limiter: RequestLimiter | None = None,
+    warm_up: bool = True,
 ) -> AnswerPipeline:
-    """Load the structured index, bge-m3 (and the reranker when asked) and the chat models."""
+    """Load the structured index, bge-m3 (and the reranker when asked) and the chat models.
+    With warm_up, the models are loaded and run once here, not on the first question."""
     from ingestion.metadata import load_metadata
     from retrieval.embedder import Embedder
     from retrieval.hybrid import RetrievalIndex
@@ -433,7 +471,7 @@ def load_pipeline(
     embedder = Embedder(device=device)
     index = RetrievalIndex.load("structured", metadata=metadata, embedder=embedder)
     reranker = Reranker(device=device) if rerank else None
-    return AnswerPipeline(
+    pipeline = AnswerPipeline(
         index,
         embedder,
         metadata=metadata,
@@ -445,6 +483,9 @@ def load_pipeline(
         recorder=UsageRecorder(run_id(run)),
         limiter=limiter,
     )
+    if warm_up:
+        pipeline.warm_up()
+    return pipeline
 
 
 _DEFAULT: AnswerPipeline | None = None
@@ -535,6 +576,7 @@ def main(argv: list[str] | None = None) -> int:
     pipeline = load_pipeline(
         args.device, rerank=args.rerank, answer_effort=args.answer_effort, run="cli"
     )
+    print(f"models loaded and warmed up in {pipeline.load_seconds} s", file=sys.stderr)
     result = pipeline.answer(args.question, mode=args.mode, gate=not args.no_gate)
     if args.json:
         print(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))

@@ -1,0 +1,694 @@
+"""Answer evaluation on test set v1: the query step, both refusal levels, citations and numbers,
+context recall, latency and cost. No LLM judges anything here (RAGAS is eval/ragas_eval.py).
+
+Usage:
+    uv run python -m eval.answer_eval                       # dry run: 5 questions of 5 types
+    uv run python -m eval.answer_eval --limit 10            # the first 10 questions
+    uv run python -m eval.answer_eval --full                # all 50 questions
+    uv run python -m eval.answer_eval --answer-effort low   # the effort comparison
+    uv run python -m eval.answer_eval --rescore eval/reports/answers_<ts>.json
+    uv run python -m eval.answer_eval --compare <report A> <report B>
+
+Every question goes through the answer step with the gate off (AnswerPipeline.answer(gate=False))
+and the gate's decision is recorded beside it, so both refusal levels are measured. Questions run
+4 at a time; the request limiter keeps at most 4 requests in flight (2 after repeated 429s).
+
+Cost: a dry run writes estimate_full_run (its mean cost per question × the size of the test set).
+A larger run starts only when its estimate, from the latest dry run, is within --max-cost (default
+$1), and it stops submitting questions once its spend passes the cap.
+
+Output: eval/reports/answers_{timestamp}.json with the config, git commit and timestamp, each
+question's query step, context (chunk ids, metadata and the text the model saw), model outputs
+(first and repaired), answer, citations, checks, gate decision, usage and timings, and the metrics.
+RAGAS reads this file; nothing is regenerated.
+
+Metrics:
+- query step: diacritics restored on the no_diacritics questions (exact match with
+  question_accented after normalization, and a character score: 1 − Levenshtein / longer length);
+  accented questions left unchanged; mode accuracy against the labels, with a confusion table;
+- refusals: out-of-scope questions refused by the gate, by the model, and by either; in-scope
+  questions answered; partial questions labelled partial; statuses;
+- citations, on the first pass and after the repair: quotes found, markers in range, sentences with
+  a marker, consistent article references, numbers supported, and the pass rates;
+- recall of gold units in the 8 context chunks (eval.metrics.gold_ranks, k=8);
+- latency p50/p95 per stage (the answer call alone and answer + repair included) and cost.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import sys
+import time
+from collections import Counter
+from collections.abc import Sequence
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from datetime import date
+from pathlib import Path
+from typing import Any
+
+from eval.metrics import gold_ranks, percentile
+from eval.retrieval import QUESTION_TYPES, TESTSET_PATH, dump_report, load_questions
+from generation.answer import (
+    AnswerOutput,
+    AnswerPipeline,
+    AnswerResult,
+    check_answer,
+    context_from_entries,
+    load_pipeline,
+)
+from generation.llm import LIMITER, LLM_PACKAGES, model_info
+from generation.prompts import ANSWER_PROMPT_VERSION, QUERY_PROMPT_VERSION, prompt_hash
+from generation.settings import get_settings
+from retrieval.runtime import PACKAGES, ROOT, device_report, git_info, now_vn, package_versions
+from retrieval.text_norm import normalize_index_text
+
+REPORTS_DIR = ROOT / "eval" / "reports"
+DRY_RUN_TYPES = ("lookup", "temporal", "false_premise", "partial", "out_of_scope")
+CONTEXT_K = 8
+DEFAULT_MAX_COST = 1.0
+FALLBACK_COST_PER_QUESTION = 0.01  # used only when no dry-run report exists yet
+STAGES = ("query", "retrieve", "answer", "checks", "repair", "total")
+EXPECTED_ANSWERABILITY = {"out_of_scope": "none", "partial": "partial"}  # others: "full"
+
+
+# --- selection --------------------------------------------------------------------------------
+
+
+def typed_sample(
+    questions: Sequence[dict[str, Any]], types: Sequence[str] = DRY_RUN_TYPES
+) -> list[dict[str, Any]]:
+    """The first question of each type, in test-set order."""
+    picked = []
+    for qtype in types:
+        first = next((q for q in questions if q["type"] == qtype), None)
+        if first is not None:
+            picked.append(first)
+    return sorted(picked, key=lambda q: questions.index(q))
+
+
+def expected_answerability(qtype: str) -> str:
+    return EXPECTED_ANSWERABILITY.get(qtype, "full")
+
+
+# --- records ----------------------------------------------------------------------------------
+
+
+def to_record(q: dict[str, Any], result: AnswerResult) -> dict[str, Any]:
+    gold = [{k: v for k, v in g.items() if k != "evidence"} for g in q["gold"]]
+    ranks = gold_ranks(result.context, q["gold"], k=CONTEXT_K) if q["gold"] else []
+    record = {
+        "id": q["id"],
+        "type": q["type"],
+        "label_mode": q["mode"],
+        "question": q["question"],
+        "question_accented": q.get("question_accented"),
+        "gold": gold,
+        "context_gold_ranks": ranks,
+        "mode_predicted": result.query.get("mode"),
+        **result.to_dict(),
+    }
+    record["sources"] = [
+        {k: v for k, v in s.items() if k in ("n", "chunk_id", "document", "provision")}
+        for s in record["sources"]
+    ]
+    return record
+
+
+# --- metrics ----------------------------------------------------------------------------------
+
+
+def norm_question(text: str | None) -> str:
+    """The question for exact matching: index normalization, flattened, end punctuation off."""
+    return " ".join(normalize_index_text(text or "").split()).strip(" ?.!")
+
+
+def levenshtein(a: str, b: str) -> int:
+    if len(a) < len(b):
+        a, b = b, a
+    previous = list(range(len(b) + 1))
+    for i, ca in enumerate(a, start=1):
+        current = [i]
+        for j, cb in enumerate(b, start=1):
+            current.append(min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + (ca != cb)))
+        previous = current
+    return previous[-1]
+
+
+def char_score(a: str, b: str) -> float:
+    """1 − edit distance / the longer length (1.0 for identical strings)."""
+    if not a and not b:
+        return 1.0
+    return round(1.0 - levenshtein(a, b) / max(len(a), len(b)), 4)
+
+
+def _rate(num: int, den: int) -> float | None:
+    return round(num / den, 4) if den else None
+
+
+def query_metrics(records: Sequence[dict[str, Any]]) -> dict[str, Any]:
+    nodiac = [r for r in records if r["type"] == "no_diacritics"]
+    restored = []
+    for r in nodiac:
+        got, want = norm_question(r["query"]["query"]), norm_question(r["question_accented"])
+        restored.append({"id": r["id"], "exact": got == want, "char_score": char_score(got, want)})
+    accented = [r for r in records if r["type"] != "no_diacritics"]
+    unchanged = [
+        r["id"]
+        for r in accented
+        if norm_question(r["query"]["query"]) == norm_question(r["question"])
+    ]
+    confusion: dict[str, dict[str, int]] = {}
+    for r in records:
+        row = confusion.setdefault(r["label_mode"], {})
+        row[r["mode_predicted"]] = row.get(r["mode_predicted"], 0) + 1
+    correct = sum(1 for r in records if r["mode_predicted"] == r["label_mode"])
+    return {
+        "diacritics": {
+            "questions": len(nodiac),
+            "exact_match": _rate(sum(x["exact"] for x in restored), len(restored)),
+            "char_score_mean": (
+                round(sum(x["char_score"] for x in restored) / len(restored), 4)
+                if restored
+                else None
+            ),
+            "per_question": restored,
+        },
+        "accented_unchanged": {
+            "questions": len(accented),
+            "unchanged": len(unchanged),
+            "rate": _rate(len(unchanged), len(accented)),
+            "changed_ids": [r["id"] for r in accented if r["id"] not in unchanged],
+        },
+        "mode": {
+            "questions": len(records),
+            "accuracy": _rate(correct, len(records)),
+            "confusion": confusion,
+            "wrong_ids": [r["id"] for r in records if r["mode_predicted"] != r["label_mode"]],
+        },
+        "sources": dict(Counter(r["query"]["source"] for r in records)),
+    }
+
+
+def refusal_metrics(records: Sequence[dict[str, Any]]) -> dict[str, Any]:
+    oos = [r for r in records if r["type"] == "out_of_scope"]
+    inside = [r for r in records if r["type"] != "out_of_scope"]
+    partial = [r for r in records if r["type"] == "partial"]
+    by_gate = [r["id"] for r in oos if r["gate"]["would_refuse"]]
+    by_model = [r["id"] for r in oos if r["answerability"] == "none"]
+    either = sorted(set(by_gate) | set(by_model), key=[r["id"] for r in oos].index)
+    answered = [r for r in inside if r["answerability"] in ("full", "partial")]
+    by_type: dict[str, dict[str, int]] = {}
+    for r in records:
+        row = by_type.setdefault(r["type"], {})
+        key = str(r["answerability"])
+        row[key] = row.get(key, 0) + 1
+    return {
+        "out_of_scope": {
+            "questions": len(oos),
+            "refused_by_gate": len(by_gate),
+            "refused_by_model": len(by_model),
+            "refused_by_either": len(either),
+            "accepted_ids": [r["id"] for r in oos if r["id"] not in either],
+            "gate_ids": by_gate,
+            "model_ids": by_model,
+        },
+        "in_scope": {
+            "questions": len(inside),
+            "answered": len(answered),
+            "rate": _rate(len(answered), len(inside)),
+            "refused_ids": [r["id"] for r in inside if r not in answered],
+            "gate_would_refuse_ids": [r["id"] for r in inside if r["gate"]["would_refuse"]],
+        },
+        "partial": {
+            "questions": len(partial),
+            "labelled_partial": sum(1 for r in partial if r["answerability"] == "partial"),
+            "answerability": dict(Counter(str(r["answerability"]) for r in partial)),
+        },
+        "answerability_by_type": by_type,
+        "status": dict(Counter(r["status"] for r in records)),
+    }
+
+
+_CITATION_STATS = (
+    ("quotes_found", "citations"),
+    ("markers_in_range", "markers"),
+    ("sentences_with_marker", "sentences_needing_marker"),
+    ("references_consistent", "references"),
+)
+
+
+def citation_metrics(records: Sequence[dict[str, Any]], which: str) -> dict[str, Any]:
+    """Check results on one pass ("first" or "final") over the answers the model wrote."""
+    checked = [r for r in records if r.get("checks")]
+    totals: Counter = Counter()
+    citations_passed = numbers_passed = both = 0
+    for r in checked:
+        checks = r["checks"][which]
+        totals.update(checks["citations"]["stats"])
+        totals.update(checks["numbers"]["stats"])
+        citations_passed += checks["citations"]["passed"]
+        numbers_passed += checks["numbers"]["passed"]
+        both += checks["passed"]
+    rules: Counter = Counter()
+    for r in checked:
+        for name in ("citations", "numbers"):
+            rules.update(i["rule"] for i in r["checks"][which][name]["issues"])
+    out: dict[str, Any] = {"answers": len(checked)}
+    for num, den in _CITATION_STATS:
+        out[num] = {"n": totals[num], "of": totals[den], "rate": _rate(totals[num], totals[den])}
+    out["numbers_supported"] = {
+        "n": totals["numbers_supported"],
+        "of": totals["numbers"],
+        "rate": _rate(totals["numbers_supported"], totals["numbers"]),
+    }
+    out["pass_rate"] = {
+        "citations": _rate(citations_passed, len(checked)),
+        "numbers": _rate(numbers_passed, len(checked)),
+        "both": _rate(both, len(checked)),
+    }
+    out["issues_by_rule"] = dict(rules)
+    return out
+
+
+def context_recall(records: Sequence[dict[str, Any]]) -> dict[str, Any]:
+    scored = [r for r in records if r["type"] != "out_of_scope" and r["context_gold_ranks"]]
+
+    def recall(r: dict[str, Any]) -> float:
+        ranks = r["context_gold_ranks"]
+        return sum(1 for x in ranks if x is not None) / len(ranks)
+
+    by_type = {}
+    for qtype in QUESTION_TYPES:
+        rows = [r for r in scored if r["type"] == qtype]
+        if rows:
+            by_type[qtype] = round(sum(recall(r) for r in rows) / len(rows), 4)
+    return {
+        "k": CONTEXT_K,
+        "questions": len(scored),
+        "recall": round(sum(recall(r) for r in scored) / len(scored), 4) if scored else None,
+        "hit": _rate(sum(1 for r in scored if recall(r) > 0), len(scored)),
+        "by_type": by_type,
+        "missed": [
+            {"id": r["id"], "gold": [g for g, x in zip(r["gold"], r["context_gold_ranks"],
+                                                        strict=True) if x is None]}
+            for r in scored
+            if recall(r) < 1.0
+        ],
+    }  # fmt: skip
+
+
+def latency_metrics(records: Sequence[dict[str, Any]]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for stage in STAGES:
+        values = [r["timings_ms"][stage] for r in records if stage in r["timings_ms"]]
+        if values:
+            out[stage] = {
+                "n": len(values),
+                "p50": percentile(values, 50),
+                "p95": percentile(values, 95),
+            }
+    answer_step = [
+        r["timings_ms"]["answer"] + r["timings_ms"].get("repair", 0.0)
+        for r in records
+        if "answer" in r["timings_ms"]
+    ]
+    if answer_step:
+        out["answer_plus_repair"] = {
+            "n": len(answer_step),
+            "p50": percentile(answer_step, 50),
+            "p95": percentile(answer_step, 95),
+        }
+    return out
+
+
+def cost_metrics(records: Sequence[dict[str, Any]]) -> dict[str, Any]:
+    costs = [r["usage"].get("cost_usd", 0.0) for r in records]
+    by_stage: Counter = Counter()
+    for r in records:
+        for stage, row in r["usage"].get("by_stage", {}).items():
+            by_stage[stage] += row["cost_usd"]
+    return {
+        "questions": len(records),
+        "total_usd": round(sum(costs), 6),
+        "mean_per_question_usd": round(sum(costs) / len(costs), 6) if costs else None,
+        "max_per_question_usd": round(max(costs), 6) if costs else None,
+        "by_stage_usd": {k: round(v, 6) for k, v in by_stage.items()},
+        "input_tokens": sum(r["usage"].get("input_tokens", 0) for r in records),
+        "output_tokens": sum(r["usage"].get("output_tokens", 0) for r in records),
+        "calls": sum(r["usage"].get("calls", 0) for r in records),
+    }
+
+
+def all_metrics(records: Sequence[dict[str, Any]]) -> dict[str, Any]:
+    return {
+        "query_step": query_metrics(records),
+        "refusals": refusal_metrics(records),
+        "citations_first_pass": citation_metrics(records, "first"),
+        "citations_after_repair": citation_metrics(records, "final"),
+        "context_recall": context_recall(records),
+        "latency_ms": latency_metrics(records),
+        "cost": cost_metrics(records),
+    }
+
+
+def estimate(records: Sequence[dict[str, Any]], total_questions: int) -> dict[str, Any]:
+    costs = [r["usage"].get("cost_usd", 0.0) for r in records]
+    mean = sum(costs) / len(costs) if costs else 0.0
+    return {
+        "questions": total_questions,
+        "mean_cost_per_question_usd": round(mean, 6),
+        "estimated_cost_usd": round(mean * total_questions, 4),
+        "basis": f"mean cost of the {len(costs)} dry-run questions × {total_questions}",
+    }
+
+
+# --- running ----------------------------------------------------------------------------------
+
+
+def run_answers(
+    pipeline: AnswerPipeline,
+    questions: Sequence[dict[str, Any]],
+    *,
+    concurrency: int = 4,
+    max_cost: float | None = None,
+    log: Any = print,
+) -> tuple[list[dict[str, Any]], bool]:
+    """Answer every question (gate off), `concurrency` at a time. Stops submitting new questions
+    once the spend passes max_cost. Returns the records in test-set order and whether it stopped."""
+    order = {q["id"]: i for i, q in enumerate(questions)}
+    queue = list(questions)
+    records: list[dict[str, Any]] = []
+    stopped = False
+
+    def one(q: dict[str, Any]) -> dict[str, Any]:
+        return to_record(q, pipeline.answer(q["question"], gate=False))
+
+    with ThreadPoolExecutor(max_workers=concurrency) as pool:
+        pending: set = set()
+        while queue or pending:
+            while queue and not stopped and len(pending) < concurrency:
+                pending.add(pool.submit(one, queue.pop(0)))
+            if not pending:
+                break
+            done, pending = wait(pending, return_when=FIRST_COMPLETED)
+            for future in done:
+                record = future.result()
+                records.append(record)
+                log(
+                    f"[{len(records)}/{len(questions)}] {record['id']:<8} {record['status']:<16}"
+                    f" {record['answerability']!s:<8} ${record['usage'].get('cost_usd', 0):.4f}"
+                    f" {record['timings_ms']['total'] / 1000:.1f}s"
+                )
+            spent = pipeline.recorder.cost_usd
+            if max_cost is not None and spent > max_cost and not stopped:
+                stopped = True
+                log(f"spend ${spent:.4f} passed the cap ${max_cost:.2f}: no new questions")
+    return sorted(records, key=lambda r: order[r["id"]]), stopped
+
+
+def latest_dry_run(reports_dir: Path) -> dict[str, Any] | None:
+    for path in sorted(reports_dir.glob("answers_*.json"), reverse=True):
+        report = json.loads(path.read_text(encoding="utf-8"))
+        if report.get("dry_run") and report.get("estimate_full_run"):
+            report["_path"] = path.name
+            return report
+    return None
+
+
+def preflight_estimate(n_questions: int, reports_dir: Path) -> dict[str, Any]:
+    dry = latest_dry_run(reports_dir)
+    if dry is None:
+        per = FALLBACK_COST_PER_QUESTION
+        basis = f"no dry run yet; ${per} per question assumed"
+    else:
+        per = dry["estimate_full_run"]["mean_cost_per_question_usd"]
+        basis = f"mean cost per question of {dry['_path']}"
+    return {"questions": n_questions, "estimated_cost_usd": round(per * n_questions, 4),
+            "basis": basis}  # fmt: skip
+
+
+def _testset_info(path: Path, questions: Sequence[dict[str, Any]]) -> dict[str, Any]:
+    return {
+        "path": Path(path).name,
+        "sha256": hashlib.sha256(Path(path).read_bytes()).hexdigest(),
+        "questions": len(questions),
+    }
+
+
+def build_report(
+    pipeline: AnswerPipeline,
+    records: list[dict[str, Any]],
+    *,
+    started: Any,
+    selection: str,
+    dry_run: bool,
+    testset: dict[str, Any],
+    total_questions: int,
+    concurrency: int,
+    max_cost: float,
+    stopped: bool,
+) -> dict[str, Any]:
+    settings = get_settings()
+    report: dict[str, Any] = {
+        "experiment": "answers",
+        "timestamp": started.isoformat(timespec="seconds"),
+        "finished": now_vn().isoformat(timespec="seconds"),
+        "git": git_info(),
+        "dry_run": dry_run,
+        "selection": selection,
+        "stopped_by_cost_cap": stopped,
+        "testset": testset,
+        "config": {
+            "settings": settings.describe(),
+            "models": {
+                "query": model_info("query", settings),
+                "answer": model_info("answer", settings, pipeline.answer_effort),
+            },
+            "prompt_versions": {"query": QUERY_PROMPT_VERSION, "answer": ANSWER_PROMPT_VERSION},
+            "prompt_hash": prompt_hash(),
+            "pipeline": pipeline.settings(),
+            "gate": "off for every question; its decision is recorded",
+            "concurrency": concurrency,
+            "max_cost_usd": max_cost,
+            "limiter": LIMITER.report(),
+        },
+        "environment": {
+            "device": device_report(getattr(pipeline.embedder, "device", "cpu")),
+            "versions": package_versions((*PACKAGES, *LLM_PACKAGES)),
+            "model_load_seconds": pipeline.load_seconds,
+        },
+        "usage": pipeline.recorder.summary(),
+        "metrics": all_metrics(records),
+        "questions": records,
+    }
+    if dry_run:
+        report["estimate_full_run"] = estimate(records, total_questions)
+    return report
+
+
+def write_report(report: dict[str, Any], reports_dir: Path = REPORTS_DIR, suffix: str = "") -> Path:
+    reports_dir.mkdir(parents=True, exist_ok=True)
+    moment = report["timestamp"].replace("-", "").replace(":", "").replace("T", "-")[:15]
+    path = reports_dir / f"answers_{moment}{suffix}.json"
+    path.write_text(dump_report(report), encoding="utf-8", newline="\n")
+    return path
+
+
+# --- rescore and compare ----------------------------------------------------------------------
+
+
+def rescore_record(record: dict[str, Any], today: date) -> dict[str, Any]:
+    """Run the checks again on a record's saved outputs (no API call). Statuses follow the new
+    checks where they can: a first answer that now passes is 'answered'."""
+    first = (record.get("outputs") or {}).get("first")
+    if first is None:
+        return record
+    context = context_from_entries(record["context"])
+    texts = [record["question"], record["query"]["query"]]
+    first_out = AnswerOutput.model_validate(first)
+    first_checks = check_answer(first_out, context, texts, today)
+    repair = record["outputs"].get("repair")
+    final_checks = first_checks
+    if repair and not first_checks.passed:
+        final_checks = check_answer(AnswerOutput.model_validate(repair), context, texts, today)
+    record = dict(record)
+    record["checks"] = {"first": first_checks.to_dict(), "final": final_checks.to_dict()}
+    if first_out.answerability == "none":
+        record["status"] = "refused_by_model"
+    elif first_checks.passed:
+        record["status"] = "answered"
+    elif repair:
+        record["status"] = "repaired" if final_checks.passed else "failed_checks"
+    else:
+        record["status"] = "failed_checks"
+    return record
+
+
+def rescore(path: Path) -> dict[str, Any]:
+    """A saved report with every check run again (same day as the run, for "today")."""
+    report = dict(json.loads(Path(path).read_text(encoding="utf-8")))
+    today = date.fromisoformat(report["timestamp"][:10])
+    records = [rescore_record(r, today) for r in report["questions"]]
+    report["rescored_from"] = Path(path).name
+    report["rescored_at"] = now_vn().isoformat(timespec="seconds")
+    report["git"] = git_info()
+    report["metrics"] = all_metrics(records)
+    report["questions"] = records
+    return report
+
+
+def comparison(a: dict[str, Any], b: dict[str, Any]) -> dict[str, Any]:
+    """Two runs on the same questions: checks passed, answerability as expected, latency, cost."""
+
+    def summary(report: dict[str, Any]) -> dict[str, Any]:
+        records = report["questions"]
+        checked = [r for r in records if r.get("checks")]
+        lat = latency_metrics(records)
+        return {
+            "effort": report["config"]["models"]["answer"].get("effort"),
+            "questions": [r["id"] for r in records],
+            "first_pass_checks_passed": sum(r["checks"]["first"]["passed"] for r in checked),
+            "final_checks_passed": sum(r["checks"]["final"]["passed"] for r in checked),
+            "answerability_as_expected": sum(
+                1 for r in records if r["answerability"] == expected_answerability(r["type"])
+            ),
+            "answerability": {r["id"]: r["answerability"] for r in records},
+            "status": {r["id"]: r["status"] for r in records},
+            "answer_call_ms": lat.get("answer"),
+            "answer_plus_repair_ms": lat.get("answer_plus_repair"),
+            "total_ms": lat.get("total"),
+            "output_tokens": cost_metrics(records)["output_tokens"],
+            "cost_usd": cost_metrics(records)["total_usd"],
+        }
+
+    return {"a": summary(a), "b": summary(b)}
+
+
+# --- printing ---------------------------------------------------------------------------------
+
+
+def _fmt_rate(row: dict[str, Any]) -> str:
+    rate = row.get("rate")
+    return f"{row['n']}/{row['of']}" + (f" ({rate:.2f})" if rate is not None else "")
+
+
+def format_metrics(report: dict[str, Any]) -> str:
+    m = report["metrics"]
+    q, ref = m["query_step"], m["refusals"]
+    lines = [
+        f"questions: {len(report['questions'])} ({report['selection']})",
+        f"query step: diacritics exact {q['diacritics']['exact_match']}, char score"
+        f" {q['diacritics']['char_score_mean']} (n {q['diacritics']['questions']}); accented"
+        f" unchanged {q['accented_unchanged']['rate']}; mode accuracy {q['mode']['accuracy']}"
+        f" (wrong: {', '.join(q['mode']['wrong_ids']) or 'none'})",
+        f"out of scope refused: gate {ref['out_of_scope']['refused_by_gate']}, model"
+        f" {ref['out_of_scope']['refused_by_model']}, either"
+        f" {ref['out_of_scope']['refused_by_either']} of {ref['out_of_scope']['questions']}",
+        f"in scope answered: {ref['in_scope']['answered']} of {ref['in_scope']['questions']};"
+        f" partial labelled partial: {ref['partial']['labelled_partial']} of"
+        f" {ref['partial']['questions']}; statuses {ref['status']}",
+    ]
+    for name in ("citations_first_pass", "citations_after_repair"):
+        c = m[name]
+        parts = [
+            f"quotes {_fmt_rate(c['quotes_found'])}",
+            f"markers {_fmt_rate(c['markers_in_range'])}",
+            f"sentences {_fmt_rate(c['sentences_with_marker'])}",
+            f"references {_fmt_rate(c['references_consistent'])}",
+            f"numbers {_fmt_rate(c['numbers_supported'])}",
+        ]
+        lines.append(f"{name}: " + ", ".join(parts) + f"; pass rate {c['pass_rate']}")
+    cr = m["context_recall"]
+    lines.append(f"context recall@{cr['k']}: {cr['recall']} (hit {cr['hit']}, n {cr['questions']})")
+    lat = m["latency_ms"]
+    lines.append(
+        "latency p50/p95 ms: "
+        + "; ".join(f"{k} {v['p50']:,.0f}/{v['p95']:,.0f}" for k, v in lat.items())
+    )
+    cost = m["cost"]
+    lines.append(
+        f"cost: ${cost['total_usd']:.4f} total, ${cost['mean_per_question_usd']:.5f} per question,"
+        f" {cost['calls']} calls"
+    )
+    if report.get("estimate_full_run"):
+        e = report["estimate_full_run"]
+        lines.append(f"estimated full run ({e['questions']} questions): ${e['estimated_cost_usd']}")
+    return "\n".join(lines)  # fmt: skip
+
+
+def main(argv: list[str] | None = None) -> int:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--testset", type=Path, default=TESTSET_PATH)
+    parser.add_argument("--limit", type=int, default=None, help="the first N questions")
+    parser.add_argument("--full", action="store_true", help="every question")
+    parser.add_argument("--concurrency", type=int, default=4)
+    parser.add_argument("--max-cost", type=float, default=DEFAULT_MAX_COST)
+    parser.add_argument("--answer-effort", choices=("low", "medium", "high"), default=None)
+    parser.add_argument("--device", default="auto")
+    parser.add_argument("--reports-dir", type=Path, default=REPORTS_DIR)
+    parser.add_argument("--rescore", type=Path, default=None, help="recheck a saved report")
+    parser.add_argument("--compare", type=Path, nargs=2, default=None, metavar="REPORT")
+    args = parser.parse_args(argv)
+
+    if args.compare:
+        a, b = (json.loads(p.read_text(encoding="utf-8")) for p in args.compare)
+        print(json.dumps(comparison(a, b), ensure_ascii=False, indent=1))
+        return 0
+    if args.rescore:
+        report = rescore(args.rescore)
+        path = write_report(report, args.reports_dir, suffix="_rescored")
+        print(format_metrics(report))
+        print(f"\nreport: {path}")
+        return 0
+
+    questions = load_questions(args.testset)
+    dry_run = not args.full and args.limit is None
+    if args.full:
+        selected, selection = questions, f"all {len(questions)} questions"
+    elif args.limit is not None:
+        selected, selection = questions[: args.limit], f"the first {args.limit} questions"
+    else:
+        selected = typed_sample(questions)
+        selection = "dry run: the first " + ", ".join(DRY_RUN_TYPES) + " question"
+    if not dry_run:
+        pre = preflight_estimate(len(selected), args.reports_dir)
+        print(
+            f"estimate: ${pre['estimated_cost_usd']} for {len(selected)} questions ({pre['basis']})"
+        )
+        if pre["estimated_cost_usd"] > args.max_cost:
+            print(f"above the ${args.max_cost:.2f} cap: not started (raise --max-cost to run it)")
+            return 3
+
+    started = now_vn()
+    t0 = time.perf_counter()
+    pipeline = load_pipeline(args.device, answer_effort=args.answer_effort, run="answer_eval")
+    print(f"models loaded and warmed up in {pipeline.load_seconds} s; {len(selected)} questions")
+    records, stopped = run_answers(
+        pipeline, selected, concurrency=args.concurrency, max_cost=args.max_cost
+    )
+    report = build_report(
+        pipeline,
+        records,
+        started=started,
+        selection=selection,
+        dry_run=dry_run,
+        testset=_testset_info(args.testset, questions),
+        total_questions=len(questions),
+        concurrency=args.concurrency,
+        max_cost=args.max_cost,
+        stopped=stopped,
+    )
+    report["wall_seconds"] = round(time.perf_counter() - t0, 1)
+    path = write_report(report, args.reports_dir)
+    print()
+    print(format_metrics(report))
+    print(f"\nreport: {path}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
