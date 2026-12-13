@@ -1,0 +1,3542 @@
+{
+ "experiment": "ragas",
+ "timestamp": "2026-12-12T22:41:50+07:00",
+ "finished": "2026-12-12T22:50:31+07:00",
+ "wall_seconds": 521.0,
+ "git": {
+  "commit": "2767980cee38a621fc8e8484e42073f71b8d7657",
+  "dirty": false
+ },
+ "dry_run": false,
+ "selection": "all 42 in-scope questions",
+ "stopped_by_cost_cap": false,
+ "answers_report": "answers_20261212-223529.json",
+ "answers_report_sha256": "72d93674cc114ffed77cd618603a4599467bfef0452cb6491f4ca7ace3c54215",
+ "testset": {
+  "path": "questions.jsonl",
+  "matches_answers_report": true
+ },
+ "config": {
+  "judge": {
+   "role": "judge",
+   "provider": "anthropic",
+   "model": "claude-haiku-5-5",
+   "max_tokens": 8192,
+   "effort": "low",
+   "sampling": "model defaults (no temperature, top_p or top_k)"
+  },
+  "embeddings": {
+   "model": "BAAI/bge-m3",
+   "max_seq_length": 1024,
+   "device": "cpu"
+  },
+  "ragas_version": "0.4.4",
+  "metrics": [
+   "faithfulness",
+   "answer_relevancy",
+   "context_precision_with_reference",
+   "context_recall",
+   "factual_correctness"
+  ],
+  "metric_api": "ragas.metrics.collections (ascore), RAGAS's own English prompts",
+  "inputs": {
+   "user_input": "the question as typed",
+   "response": "the answer without its [n] markers",
+   "retrieved_contexts": "the 8 chunks as the model saw them",
+   "reference": "gold_answer"
+  },
+  "concurrency": 4,
+  "max_cost_usd": 1.0,
+  "limiter": {
+   "max_in_flight": 4,
+   "lowered_to": null,
+   "lowered_at": null,
+   "rate_limit_errors": 0,
+   "rule": "at most 4 requests in flight; 2 after 3 rate-limit errors"
+  }
+ },
+ "caveats": [
+  "RAGAS's built-in English prompts were kept: the questions, answers, contexts and references are Vietnamese, so the judge reads across languages, and response relevancy compares bge-m3 embeddings of questions the judge writes from the answer with the question as typed.",
+  "The judge (Claude Haiku 5.5) is the same model as the generator, so its scores may favour the answers. Calibrating the judge against Claude Sonnet 5.5 comes in a later phase."
+ ],
+ "versions": {
+  "llama-index-core": "0.14.26",
+  "llama-index-vector-stores-faiss": "0.8.0",
+  "faiss-cpu": "1.16.1",
+  "sentence-transformers": "6.3.0",
+  "transformers": "5.27.1",
+  "tokenizers": "0.23.3",
+  "huggingface-hub": "2.7.0",
+  "torch": "2.15.0",
+  "rank-bm25": "0.2.2",
+  "numpy": "2.4.6",
+  "scikit-learn": "1.9.1",
+  "pydantic": "2.14.4",
+  "langchain-core": "1.9.4",
+  "langchain-anthropic": "1.9.1",
+  "langchain-openai": "1.8.9",
+  "anthropic": "2.20.0",
+  "ragas": "0.4.4"
+ },
+ "usage": {
+  "calls": 756,
+  "failed_attempts": 0,
+  "input_tokens": 2335120,
+  "output_tokens": 304317,
+  "cache_read": 0,
+  "cache_write": 0,
+  "cost_usd": 0.38567,
+  "unpriced_calls": 0,
+  "status_codes": {},
+  "by_stage": {
+   "ragas:answer_relevancy": {
+    "calls": 126,
+    "input_tokens": 179421,
+    "output_tokens": 10932,
+    "cost_usd": 0.023405
+   },
+   "ragas:context_precision_with_reference": {
+    "calls": 336,
+    "input_tokens": 966101,
+    "output_tokens": 68718,
+    "cost_usd": 0.130975
+   },
+   "ragas:context_recall": {
+    "calls": 42,
+    "input_tokens": 427150,
+    "output_tokens": 23240,
+    "cost_usd": 0.054335
+   },
+   "ragas:faithfulness": {
+    "calls": 84,
+    "input_tokens": 463525,
+    "output_tokens": 84002,
+    "cost_usd": 0.088352
+   },
+   "ragas:factual_correctness": {
+    "calls": 168,
+    "input_tokens": 298923,
+    "output_tokens": 117425,
+    "cost_usd": 0.088609
+   }
+  },
+  "by_model": {
+   "claude-haiku-5-5": {
+    "calls": 756,
+    "input_tokens": 2335120,
+    "output_tokens": 304317,
+    "cost_usd": 0.385673
+   }
+  },
+  "latency_ms": {
+   "p50": 2195.3,
+   "p95": 5244.2
+  }
+ },
+ "scores": {
+  "overall": {
+   "faithfulness": {
+    "mean": 0.8523,
+    "n": 42
+   },
+   "answer_relevancy": {
+    "mean": 0.6361,
+    "n": 42
+   },
+   "context_precision_with_reference": {
+    "mean": 0.8297,
+    "n": 42
+   },
+   "context_recall": {
+    "mean": 0.8829,
+    "n": 42
+   },
+   "factual_correctness": {
+    "mean": 0.4831,
+    "n": 42
+   }
+  },
+  "failures": {
+   "faithfulness": 0,
+   "answer_relevancy": 0,
+   "context_precision_with_reference": 0,
+   "context_recall": 0,
+   "factual_correctness": 0
+  },
+  "by_type": {
+   "lookup": {
+    "questions": 12,
+    "faithfulness": 0.8906,
+    "answer_relevancy": 0.7521,
+    "context_precision_with_reference": 0.8763,
+    "context_recall": 1.0,
+    "factual_correctness": 0.5508
+   },
+   "multi_hop": {
+    "questions": 8,
+    "faithfulness": 0.8261,
+    "answer_relevancy": 0.6977,
+    "context_precision_with_reference": 0.8613,
+    "context_recall": 0.8958,
+    "factual_correctness": 0.3825
+   },
+   "temporal": {
+    "questions": 8,
+    "faithfulness": 0.8105,
+    "answer_relevancy": 0.6178,
+    "context_precision_with_reference": 0.8401,
+    "context_recall": 0.7812,
+    "factual_correctness": 0.545
+   },
+   "false_premise": {
+    "questions": 5,
+    "faithfulness": 0.8883,
+    "answer_relevancy": 0.593,
+    "context_precision_with_reference": 0.725,
+    "context_recall": 1.0,
+    "factual_correctness": 0.538
+   },
+   "no_diacritics": {
+    "questions": 5,
+    "faithfulness": 0.8328,
+    "answer_relevancy": 0.3218,
+    "context_precision_with_reference": 0.8023,
+    "context_recall": 0.7333,
+    "factual_correctness": 0.212
+   },
+   "partial": {
+    "questions": 4,
+    "faithfulness": 0.8526,
+    "answer_relevancy": 0.6486,
+    "context_precision_with_reference": 0.7708,
+    "context_recall": 0.75,
+    "factual_correctness": 0.6275
+   }
+  },
+  "cost": {
+   "questions": 42,
+   "total_usd": 0.385669,
+   "mean_per_question_usd": 0.009183
+  }
+ },
+ "questions": [
+  {
+   "id": "seed-01",
+   "type": "lookup",
+   "status": "answered",
+   "answerability": "full",
+   "scores": {
+    "faithfulness": {
+     "value": 0.9231
+    },
+    "answer_relevancy": {
+     "value": 0.7198
+    },
+    "context_precision_with_reference": {
+     "value": 1.0
+    },
+    "context_recall": {
+     "value": 1.0
+    },
+    "factual_correctness": {
+     "value": 0.25
+    }
+   },
+   "seconds": 14.5,
+   "usage": {
+    "calls": 18,
+    "failed_attempts": 0,
+    "input_tokens": 60363,
+    "output_tokens": 6705,
+    "cache_read": 0,
+    "cache_write": 0,
+    "cost_usd": 0.009389,
+    "unpriced_calls": 0,
+    "status_codes": {},
+    "by_stage": {
+     "ragas:answer_relevancy": {
+      "calls": 3,
+      "input_tokens": 4359,
+      "output_tokens": 222,
+      "cost_usd": 0.000547
+     },
+     "ragas:context_precision_with_reference": {
+      "calls": 8,
+      "input_tokens": 24046,
+      "output_tokens": 1412,
+      "cost_usd": 0.00311
+     },
+     "ragas:context_recall": {
+      "calls": 1,
+      "input_tokens": 11968,
+      "output_tokens": 407,
+      "cost_usd": 0.0014
+     },
+     "ragas:faithfulness": {
+      "calls": 2,
+      "input_tokens": 13195,
+      "output_tokens": 2518,
+      "cost_usd": 0.002578
+     },
+     "ragas:factual_correctness": {
+      "calls": 4,
+      "input_tokens": 6795,
+      "output_tokens": 2146,
+      "cost_usd": 0.001753
+     }
+    },
+    "by_model": {
+     "claude-haiku-5-5": {
+      "calls": 18,
+      "input_tokens": 60363,
+      "output_tokens": 6705,
+      "cost_usd": 0.009388
+     }
+    },
+    "latency_ms": {
+     "p50": 2013.5,
+     "p95": 4298.4
+    }
+   }
+  },
+  {
+   "id": "seed-02",
+   "type": "lookup",
+   "status": "answered",
+   "answerability": "full",
+   "scores": {
+    "faithfulness": {
+     "value": 0.7
+    },
+    "answer_relevancy": {
+     "value": 0.8292
+    },
+    "context_precision_with_reference": {
+     "value": 0.6667
+    },
+    "context_recall": {
+     "value": 1.0
+    },
+    "factual_correctness": {
+     "value": 0.62
+    }
+   },
+   "seconds": 72.6,
+   "usage": {
+    "calls": 18,
+    "failed_attempts": 0,
+    "input_tokens": 51764,
+    "output_tokens": 6489,
+    "cache_read": 0,
+    "cache_write": 0,
+    "cost_usd": 0.008421,
+    "unpriced_calls": 0,
+    "status_codes": {},
+    "by_stage": {
+     "ragas:factual_correctness": {
+      "calls": 4,
+      "input_tokens": 6587,
+      "output_tokens": 2421,
+      "cost_usd": 0.00187
+     },
+     "ragas:faithfulness": {
+      "calls": 2,
+      "input_tokens": 10193,
+      "output_tokens": 1730,
+      "cost_usd": 0.001885
+     },
+     "ragas:answer_relevancy": {
+      "calls": 3,
+      "input_tokens": 3912,
+      "output_tokens": 228,
+      "cost_usd": 0.000504
+     },
+     "ragas:context_recall": {
+      "calls": 1,
+      "input_tokens": 9504,
+      "output_tokens": 378,
+      "cost_usd": 0.001139
+     },
+     "ragas:context_precision_with_reference": {
+      "calls": 8,
+      "input_tokens": 21568,
+      "output_tokens": 1732,
+      "cost_usd": 0.003022
+     }
+    },
+    "by_model": {
+     "claude-haiku-5-5": {
+      "calls": 18,
+      "input_tokens": 51764,
+      "output_tokens": 6489,
+      "cost_usd": 0.008421
+     }
+    },
+    "latency_ms": {
+     "p50": 2296.9,
+     "p95": 4258.3
+    }
+   }
+  },
+  {
+   "id": "seed-03",
+   "type": "multi_hop",
+   "status": "answered",
+   "answerability": "full",
+   "scores": {
+    "faithfulness": {
+     "value": 1.0
+    },
+    "answer_relevancy": {
+     "value": 0.8844
+    },
+    "context_precision_with_reference": {
+     "value": 0.8083
+    },
+    "context_recall": {
+     "value": 1.0
+    },
+    "factual_correctness": {
+     "value": 0.44
+    }
+   },
+   "seconds": 51.9,
+   "usage": {
+    "calls": 18,
+    "failed_attempts": 0,
+    "input_tokens": 53739,
+    "output_tokens": 8948,
+    "cache_read": 0,
+    "cache_write": 0,
+    "cost_usd": 0.009848,
+    "unpriced_calls": 0,
+    "status_codes": {},
+    "by_stage": {
+     "ragas:faithfulness": {
+      "calls": 2,
+      "input_tokens": 10268,
+      "output_tokens": 2510,
+      "cost_usd": 0.002281
+     },
+     "ragas:answer_relevancy": {
+      "calls": 3,
+      "input_tokens": 4557,
+      "output_tokens": 256,
+      "cost_usd": 0.000583
+     },
+     "ragas:factual_correctness": {
+      "calls": 4,
+      "input_tokens": 7777,
+      "output_tokens": 3725,
+      "cost_usd": 0.00264
+     },
+     "ragas:context_precision_with_reference": {
+      "calls": 8,
+      "input_tokens": 22017,
+      "output_tokens": 1808,
+      "cost_usd": 0.003106
+     },
+     "ragas:context_recall": {
+      "calls": 1,
+      "input_tokens": 9120,
+      "output_tokens": 649,
+      "cost_usd": 0.001236
+     }
+    },
+    "by_model": {
+     "claude-haiku-5-5": {
+      "calls": 18,
+      "input_tokens": 53739,
+      "output_tokens": 8948,
+      "cost_usd": 0.009848
+     }
+    },
+    "latency_ms": {
+     "p50": 2246.2,
+     "p95": 5833.6
+    }
+   }
+  },
+  {
+   "id": "seed-04",
+   "type": "multi_hop",
+   "status": "answered",
+   "answerability": "partial",
+   "scores": {
+    "faithfulness": {
+     "value": 0.8667
+    },
+    "answer_relevancy": {
+     "value": 0.7083
+    },
+    "context_precision_with_reference": {
+     "value": 0.75
+    },
+    "context_recall": {
+     "value": 1.0
+    },
+    "factual_correctness": {
+     "value": 0.32
+    }
+   },
+   "seconds": 55.0,
+   "usage": {
+    "calls": 18,
+    "failed_attempts": 0,
+    "input_tokens": 60574,
+    "output_tokens": 10070,
+    "cache_read": 0,
+    "cache_write": 0,
+    "cost_usd": 0.011092,
+    "unpriced_calls": 0,
+    "status_codes": {},
+    "by_stage": {
+     "ragas:answer_relevancy": {
+      "calls": 3,
+      "input_tokens": 4935,
+      "output_tokens": 164,
+      "cost_usd": 0.000575
+     },
+     "ragas:factual_correctness": {
+      "calls": 4,
+      "input_tokens": 8482,
+      "output_tokens": 4499,
+      "cost_usd": 0.003098
+     },
+     "ragas:faithfulness": {
+      "calls": 2,
+      "input_tokens": 12158,
+      "output_tokens": 3211,
+      "cost_usd": 0.002821
+     },
+     "ragas:context_precision_with_reference": {
+      "calls": 8,
+      "input_tokens": 24312,
+      "output_tokens": 1604,
+      "cost_usd": 0.003233
+     },
+     "ragas:context_recall": {
+      "calls": 1,
+      "input_tokens": 10687,
+      "output_tokens": 592,
+      "cost_usd": 0.001365
+     }
+    },
+    "by_model": {
+     "claude-haiku-5-5": {
+      "calls": 18,
+      "input_tokens": 60574,
+      "output_tokens": 10070,
+      "cost_usd": 0.011092
+     }
+    },
+    "latency_ms": {
+     "p50": 2132.8,
+     "p95": 7397.6
+    }
+   }
+  },
+  {
+   "id": "seed-05",
+   "type": "temporal",
+   "status": "repaired",
+   "answerability": "full",
+   "scores": {
+    "faithfulness": {
+     "value": 1.0
+    },
+    "answer_relevancy": {
+     "value": 0.8629
+    },
+    "context_precision_with_reference": {
+     "value": 1.0
+    },
+    "context_recall": {
+     "value": 1.0
+    },
+    "factual_correctness": {
+     "value": 0.35
+    }
+   },
+   "seconds": 51.0,
+   "usage": {
+    "calls": 18,
+    "failed_attempts": 0,
+    "input_tokens": 59462,
+    "output_tokens": 7378,
+    "cache_read": 0,
+    "cache_write": 0,
+    "cost_usd": 0.009635,
+    "unpriced_calls": 0,
+    "status_codes": {},
+    "by_stage": {
+     "ragas:faithfulness": {
+      "calls": 2,
+      "input_tokens": 12331,
+      "output_tokens": 1940,
+      "cost_usd": 0.002203
+     },
+     "ragas:context_precision_with_reference": {
+      "calls": 8,
+      "input_tokens": 24364,
+      "output_tokens": 2009,
+      "cost_usd": 0.003439
+     },
+     "ragas:context_recall": {
+      "calls": 1,
+      "input_tokens": 11495,
+      "output_tokens": 510,
+      "cost_usd": 0.001404
+     },
+     "ragas:answer_relevancy": {
+      "calls": 3,
+      "input_tokens": 4284,
+      "output_tokens": 280,
+      "cost_usd": 0.000568
+     },
+     "ragas:factual_correctness": {
+      "calls": 4,
+      "input_tokens": 6988,
+      "output_tokens": 2639,
+      "cost_usd": 0.002018
+     }
+    },
+    "by_model": {
+     "claude-haiku-5-5": {
+      "calls": 18,
+      "input_tokens": 59462,
+      "output_tokens": 7378,
+      "cost_usd": 0.009633
+     }
+    },
+    "latency_ms": {
+     "p50": 2542.7,
+     "p95": 5382.4
+    }
+   }
+  },
+  {
+   "id": "seed-06",
+   "type": "temporal",
+   "status": "repaired",
+   "answerability": "full",
+   "scores": {
+    "faithfulness": {
+     "value": 0.0
+    },
+    "answer_relevancy": {
+     "value": 0.0
+    },
+    "context_precision_with_reference": {
+     "value": 1.0
+    },
+    "context_recall": {
+     "value": 0.75
+    },
+    "factual_correctness": {
+     "value": 0.0
+    }
+   },
+   "seconds": 51.7,
+   "usage": {
+    "calls": 18,
+    "failed_attempts": 0,
+    "input_tokens": 50389,
+    "output_tokens": 4241,
+    "cache_read": 0,
+    "cache_write": 0,
+    "cost_usd": 0.007159,
+    "unpriced_calls": 0,
+    "status_codes": {},
+    "by_stage": {
+     "ragas:faithfulness": {
+      "calls": 2,
+      "input_tokens": 9330,
+      "output_tokens": 495,
+      "cost_usd": 0.00118
+     },
+     "ragas:context_recall": {
+      "calls": 1,
+      "input_tokens": 9532,
+      "output_tokens": 784,
+      "cost_usd": 0.001345
+     },
+     "ragas:factual_correctness": {
+      "calls": 4,
+      "input_tokens": 5744,
+      "output_tokens": 1043,
+      "cost_usd": 0.001096
+     },
+     "ragas:context_precision_with_reference": {
+      "calls": 8,
+      "input_tokens": 22891,
+      "output_tokens": 1661,
+      "cost_usd": 0.00312
+     },
+     "ragas:answer_relevancy": {
+      "calls": 3,
+      "input_tokens": 2892,
+      "output_tokens": 258,
+      "cost_usd": 0.000418
+     }
+    },
+    "by_model": {
+     "claude-haiku-5-5": {
+      "calls": 18,
+      "input_tokens": 50389,
+      "output_tokens": 4241,
+      "cost_usd": 0.007158
+     }
+    },
+    "latency_ms": {
+     "p50": 2083.2,
+     "p95": 3168.7
+    }
+   }
+  },
+  {
+   "id": "seed-09",
+   "type": "false_premise",
+   "status": "repaired",
+   "answerability": "partial",
+   "scores": {
+    "faithfulness": {
+     "value": 1.0
+    },
+    "answer_relevancy": {
+     "value": 0.729
+    },
+    "context_precision_with_reference": {
+     "value": 0.3333
+    },
+    "context_recall": {
+     "value": 1.0
+    },
+    "factual_correctness": {
+     "value": 0.42
+    }
+   },
+   "seconds": 37.0,
+   "usage": {
+    "calls": 18,
+    "failed_attempts": 0,
+    "input_tokens": 64565,
+    "output_tokens": 6481,
+    "cache_read": 0,
+    "cache_write": 0,
+    "cost_usd": 0.009697,
+    "unpriced_calls": 0,
+    "status_codes": {},
+    "by_stage": {
+     "ragas:faithfulness": {
+      "calls": 2,
+      "input_tokens": 14205,
+      "output_tokens": 1699,
+      "cost_usd": 0.00227
+     },
+     "ragas:factual_correctness": {
+      "calls": 4,
+      "input_tokens": 6941,
+      "output_tokens": 2437,
+      "cost_usd": 0.001912
+     },
+     "ragas:context_recall": {
+      "calls": 1,
+      "input_tokens": 13341,
+      "output_tokens": 401,
+      "cost_usd": 0.001535
+     },
+     "ragas:context_precision_with_reference": {
+      "calls": 8,
+      "input_tokens": 25629,
+      "output_tokens": 1674,
+      "cost_usd": 0.003401
+     },
+     "ragas:answer_relevancy": {
+      "calls": 3,
+      "input_tokens": 4449,
+      "output_tokens": 270,
+      "cost_usd": 0.000579
+     }
+    },
+    "by_model": {
+     "claude-haiku-5-5": {
+      "calls": 18,
+      "input_tokens": 64565,
+      "output_tokens": 6481,
+      "cost_usd": 0.009697
+     }
+    },
+    "latency_ms": {
+     "p50": 2126.7,
+     "p95": 4765.1
+    }
+   }
+  },
+  {
+   "id": "seed-10",
+   "type": "false_premise",
+   "status": "answered",
+   "answerability": "full",
+   "scores": {
+    "faithfulness": {
+     "value": 1.0
+    },
+    "answer_relevancy": {
+     "value": 0.7495
+    },
+    "context_precision_with_reference": {
+     "value": 1.0
+    },
+    "context_recall": {
+     "value": 1.0
+    },
+    "factual_correctness": {
+     "value": 0.62
+    }
+   },
+   "seconds": 51.2,
+   "usage": {
+    "calls": 18,
+    "failed_attempts": 0,
+    "input_tokens": 52019,
+    "output_tokens": 6306,
+    "cache_read": 0,
+    "cache_write": 0,
+    "cost_usd": 0.008355,
+    "unpriced_calls": 0,
+    "status_codes": {},
+    "by_stage": {
+     "ragas:faithfulness": {
+      "calls": 2,
+      "input_tokens": 10069,
+      "output_tokens": 1535,
+      "cost_usd": 0.001774
+     },
+     "ragas:answer_relevancy": {
+      "calls": 3,
+      "input_tokens": 4161,
+      "output_tokens": 168,
+      "cost_usd": 0.000501
+     },
+     "ragas:factual_correctness": {
+      "calls": 4,
+      "input_tokens": 6841,
+      "output_tokens": 2470,
+      "cost_usd": 0.001919
+     },
+     "ragas:context_recall": {
+      "calls": 1,
+      "input_tokens": 9372,
+      "output_tokens": 480,
+      "cost_usd": 0.001177
+     },
+     "ragas:context_precision_with_reference": {
+      "calls": 8,
+      "input_tokens": 21576,
+      "output_tokens": 1653,
+      "cost_usd": 0.002984
+     }
+    },
+    "by_model": {
+     "claude-haiku-5-5": {
+      "calls": 18,
+      "input_tokens": 52019,
+      "output_tokens": 6306,
+      "cost_usd": 0.008355
+     }
+    },
+    "latency_ms": {
+     "p50": 2053.2,
+     "p95": 4414.9
+    }
+   }
+  },
+  {
+   "id": "seed-11",
+   "type": "no_diacritics",
+   "status": "answered",
+   "answerability": "partial",
+   "scores": {
+    "faithfulness": {
+     "value": 0.875
+    },
+    "answer_relevancy": {
+     "value": 0.4027
+    },
+    "context_precision_with_reference": {
+     "value": 1.0
+    },
+    "context_recall": {
+     "value": 1.0
+    },
+    "factual_correctness": {
+     "value": 0.0
+    }
+   },
+   "seconds": 41.5,
+   "usage": {
+    "calls": 18,
+    "failed_attempts": 0,
+    "input_tokens": 63295,
+    "output_tokens": 7358,
+    "cache_read": 0,
+    "cache_write": 0,
+    "cost_usd": 0.010009,
+    "unpriced_calls": 0,
+    "status_codes": {},
+    "by_stage": {
+     "ragas:answer_relevancy": {
+      "calls": 3,
+      "input_tokens": 4455,
+      "output_tokens": 337,
+      "cost_usd": 0.000613
+     },
+     "ragas:faithfulness": {
+      "calls": 2,
+      "input_tokens": 14075,
+      "output_tokens": 2898,
+      "cost_usd": 0.002856
+     },
+     "ragas:context_precision_with_reference": {
+      "calls": 8,
+      "input_tokens": 24807,
+      "output_tokens": 1519,
+      "cost_usd": 0.00324
+     },
+     "ragas:context_recall": {
+      "calls": 1,
+      "input_tokens": 13009,
+      "output_tokens": 318,
+      "cost_usd": 0.00146
+     },
+     "ragas:factual_correctness": {
+      "calls": 4,
+      "input_tokens": 6949,
+      "output_tokens": 2286,
+      "cost_usd": 0.001838
+     }
+    },
+    "by_model": {
+     "claude-haiku-5-5": {
+      "calls": 18,
+      "input_tokens": 63295,
+      "output_tokens": 7358,
+      "cost_usd": 0.010007
+     }
+    },
+    "latency_ms": {
+     "p50": 1992.6,
+     "p95": 5266.3
+    }
+   }
+  },
+  {
+   "id": "seed-12",
+   "type": "no_diacritics",
+   "status": "answered",
+   "answerability": "partial",
+   "scores": {
+    "faithfulness": {
+     "value": 0.8
+    },
+    "answer_relevancy": {
+     "value": 0.4251
+    },
+    "context_precision_with_reference": {
+     "value": 0.7893
+    },
+    "context_recall": {
+     "value": 0.0
+    },
+    "factual_correctness": {
+     "value": 0.0
+    }
+   },
+   "seconds": 25.7,
+   "usage": {
+    "calls": 18,
+    "failed_attempts": 0,
+    "input_tokens": 55111,
+    "output_tokens": 5831,
+    "cache_read": 0,
+    "cache_write": 0,
+    "cost_usd": 0.008427,
+    "unpriced_calls": 0,
+    "status_codes": {},
+    "by_stage": {
+     "ragas:faithfulness": {
+      "calls": 2,
+      "input_tokens": 11106,
+      "output_tokens": 1519,
+      "cost_usd": 0.00187
+     },
+     "ragas:answer_relevancy": {
+      "calls": 3,
+      "input_tokens": 4647,
+      "output_tokens": 264,
+      "cost_usd": 0.000596
+     },
+     "ragas:context_recall": {
+      "calls": 1,
+      "input_tokens": 10290,
+      "output_tokens": 586,
+      "cost_usd": 0.001322
+     },
+     "ragas:context_precision_with_reference": {
+      "calls": 8,
+      "input_tokens": 22221,
+      "output_tokens": 1606,
+      "cost_usd": 0.003026
+     },
+     "ragas:factual_correctness": {
+      "calls": 4,
+      "input_tokens": 6847,
+      "output_tokens": 1856,
+      "cost_usd": 0.001612
+     }
+    },
+    "by_model": {
+     "claude-haiku-5-5": {
+      "calls": 18,
+      "input_tokens": 55111,
+      "output_tokens": 5831,
+      "cost_usd": 0.008426
+     }
+    },
+    "latency_ms": {
+     "p50": 2160.0,
+     "p95": 4054.2
+    }
+   }
+  },
+  {
+   "id": "q13",
+   "type": "lookup",
+   "status": "failed_checks",
+   "answerability": "partial",
+   "scores": {
+    "faithfulness": {
+     "value": 0.9167
+    },
+    "answer_relevancy": {
+     "value": 0.6688
+    },
+    "context_precision_with_reference": {
+     "value": 1.0
+    },
+    "context_recall": {
+     "value": 1.0
+    },
+    "factual_correctness": {
+     "value": 0.6
+    }
+   },
+   "seconds": 61.5,
+   "usage": {
+    "calls": 18,
+    "failed_attempts": 0,
+    "input_tokens": 58131,
+    "output_tokens": 7718,
+    "cache_read": 0,
+    "cache_write": 0,
+    "cost_usd": 0.009672,
+    "unpriced_calls": 0,
+    "status_codes": {},
+    "by_stage": {
+     "ragas:faithfulness": {
+      "calls": 2,
+      "input_tokens": 11332,
+      "output_tokens": 1950,
+      "cost_usd": 0.002108
+     },
+     "ragas:context_precision_with_reference": {
+      "calls": 8,
+      "input_tokens": 23869,
+      "output_tokens": 1564,
+      "cost_usd": 0.003168
+     },
+     "ragas:context_recall": {
+      "calls": 1,
+      "input_tokens": 10398,
+      "output_tokens": 680,
+      "cost_usd": 0.00138
+     },
+     "ragas:answer_relevancy": {
+      "calls": 3,
+      "input_tokens": 4749,
+      "output_tokens": 261,
+      "cost_usd": 0.000605
+     },
+     "ragas:factual_correctness": {
+      "calls": 4,
+      "input_tokens": 7783,
+      "output_tokens": 3263,
+      "cost_usd": 0.00241
+     }
+    },
+    "by_model": {
+     "claude-haiku-5-5": {
+      "calls": 18,
+      "input_tokens": 58131,
+      "output_tokens": 7718,
+      "cost_usd": 0.009672
+     }
+    },
+    "latency_ms": {
+     "p50": 2106.8,
+     "p95": 5054.7
+    }
+   }
+  },
+  {
+   "id": "q14",
+   "type": "lookup",
+   "status": "answered",
+   "answerability": "full",
+   "scores": {
+    "faithfulness": {
+     "value": 1.0
+    },
+    "answer_relevancy": {
+     "value": 0.7628
+    },
+    "context_precision_with_reference": {
+     "value": 0.8333
+    },
+    "context_recall": {
+     "value": 1.0
+    },
+    "factual_correctness": {
+     "value": 0.0
+    }
+   },
+   "seconds": 36.3,
+   "usage": {
+    "calls": 18,
+    "failed_attempts": 0,
+    "input_tokens": 55668,
+    "output_tokens": 6725,
+    "cache_read": 0,
+    "cache_write": 0,
+    "cost_usd": 0.008929,
+    "unpriced_calls": 0,
+    "status_codes": {},
+    "by_stage": {
+     "ragas:faithfulness": {
+      "calls": 2,
+      "input_tokens": 11339,
+      "output_tokens": 2162,
+      "cost_usd": 0.002215
+     },
+     "ragas:factual_correctness": {
+      "calls": 4,
+      "input_tokens": 6852,
+      "output_tokens": 2334,
+      "cost_usd": 0.001853
+     },
+     "ragas:context_precision_with_reference": {
+      "calls": 8,
+      "input_tokens": 22830,
+      "output_tokens": 1550,
+      "cost_usd": 0.003058
+     },
+     "ragas:context_recall": {
+      "calls": 1,
+      "input_tokens": 10318,
+      "output_tokens": 431,
+      "cost_usd": 0.001247
+     },
+     "ragas:answer_relevancy": {
+      "calls": 3,
+      "input_tokens": 4329,
+      "output_tokens": 248,
+      "cost_usd": 0.000557
+     }
+    },
+    "by_model": {
+     "claude-haiku-5-5": {
+      "calls": 18,
+      "input_tokens": 55668,
+      "output_tokens": 6725,
+      "cost_usd": 0.00893
+     }
+    },
+    "latency_ms": {
+     "p50": 2377.0,
+     "p95": 4136.1
+    }
+   }
+  },
+  {
+   "id": "q15",
+   "type": "lookup",
+   "status": "repaired",
+   "answerability": "full",
+   "scores": {
+    "faithfulness": {
+     "value": 1.0
+    },
+    "answer_relevancy": {
+     "value": 0.8905
+    },
+    "context_precision_with_reference": {
+     "value": 0.6667
+    },
+    "context_recall": {
+     "value": 1.0
+    },
+    "factual_correctness": {
+     "value": 0.53
+    }
+   },
+   "seconds": 91.4,
+   "usage": {
+    "calls": 18,
+    "failed_attempts": 0,
+    "input_tokens": 42440,
+    "output_tokens": 7472,
+    "cache_read": 0,
+    "cache_write": 0,
+    "cost_usd": 0.00798,
+    "unpriced_calls": 0,
+    "status_codes": {},
+    "by_stage": {
+     "ragas:faithfulness": {
+      "calls": 2,
+      "input_tokens": 7096,
+      "output_tokens": 2787,
+      "cost_usd": 0.002103
+     },
+     "ragas:answer_relevancy": {
+      "calls": 3,
+      "input_tokens": 4212,
+      "output_tokens": 212,
+      "cost_usd": 0.000527
+     },
+     "ragas:context_precision_with_reference": {
+      "calls": 8,
+      "input_tokens": 18290,
+      "output_tokens": 1423,
+      "cost_usd": 0.002541
+     },
+     "ragas:context_recall": {
+      "calls": 1,
+      "input_tokens": 5883,
+      "output_tokens": 415,
+      "cost_usd": 0.000796
+     },
+     "ragas:factual_correctness": {
+      "calls": 4,
+      "input_tokens": 6959,
+      "output_tokens": 2635,
+      "cost_usd": 0.002013
+     }
+    },
+    "by_model": {
+     "claude-haiku-5-5": {
+      "calls": 18,
+      "input_tokens": 42440,
+      "output_tokens": 7472,
+      "cost_usd": 0.007981
+     }
+    },
+    "latency_ms": {
+     "p50": 2171.9,
+     "p95": 5653.9
+    }
+   }
+  },
+  {
+   "id": "q16",
+   "type": "lookup",
+   "status": "repaired",
+   "answerability": "partial",
+   "scores": {
+    "faithfulness": {
+     "value": 0.8667
+    },
+    "answer_relevancy": {
+     "value": 0.7465
+    },
+    "context_precision_with_reference": {
+     "value": 1.0
+    },
+    "context_recall": {
+     "value": 1.0
+    },
+    "factual_correctness": {
+     "value": 0.58
+    }
+   },
+   "seconds": 45.8,
+   "usage": {
+    "calls": 18,
+    "failed_attempts": 0,
+    "input_tokens": 55693,
+    "output_tokens": 6831,
+    "cache_read": 0,
+    "cache_write": 0,
+    "cost_usd": 0.008985,
+    "unpriced_calls": 0,
+    "status_codes": {},
+    "by_stage": {
+     "ragas:faithfulness": {
+      "calls": 2,
+      "input_tokens": 10794,
+      "output_tokens": 1575,
+      "cost_usd": 0.001867
+     },
+     "ragas:context_recall": {
+      "calls": 1,
+      "input_tokens": 10140,
+      "output_tokens": 750,
+      "cost_usd": 0.001389
+     },
+     "ragas:answer_relevancy": {
+      "calls": 3,
+      "input_tokens": 4371,
+      "output_tokens": 168,
+      "cost_usd": 0.000522
+     },
+     "ragas:context_precision_with_reference": {
+      "calls": 8,
+      "input_tokens": 23261,
+      "output_tokens": 1647,
+      "cost_usd": 0.003149
+     },
+     "ragas:factual_correctness": {
+      "calls": 4,
+      "input_tokens": 7127,
+      "output_tokens": 2691,
+      "cost_usd": 0.002059
+     }
+    },
+    "by_model": {
+     "claude-haiku-5-5": {
+      "calls": 18,
+      "input_tokens": 55693,
+      "output_tokens": 6831,
+      "cost_usd": 0.008986
+     }
+    },
+    "latency_ms": {
+     "p50": 2259.7,
+     "p95": 4696.9
+    }
+   }
+  },
+  {
+   "id": "q17",
+   "type": "lookup",
+   "status": "answered",
+   "answerability": "full",
+   "scores": {
+    "faithfulness": {
+     "value": 0.875
+    },
+    "answer_relevancy": {
+     "value": 0.7582
+    },
+    "context_precision_with_reference": {
+     "value": 1.0
+    },
+    "context_recall": {
+     "value": 1.0
+    },
+    "factual_correctness": {
+     "value": 0.59
+    }
+   },
+   "seconds": 52.5,
+   "usage": {
+    "calls": 18,
+    "failed_attempts": 0,
+    "input_tokens": 50735,
+    "output_tokens": 6683,
+    "cache_read": 0,
+    "cache_write": 0,
+    "cost_usd": 0.008415,
+    "unpriced_calls": 0,
+    "status_codes": {},
+    "by_stage": {
+     "ragas:answer_relevancy": {
+      "calls": 3,
+      "input_tokens": 3993,
+      "output_tokens": 360,
+      "cost_usd": 0.000579
+     },
+     "ragas:context_precision_with_reference": {
+      "calls": 8,
+      "input_tokens": 21634,
+      "output_tokens": 1485,
+      "cost_usd": 0.002906
+     },
+     "ragas:faithfulness": {
+      "calls": 2,
+      "input_tokens": 9474,
+      "output_tokens": 1738,
+      "cost_usd": 0.001817
+     },
+     "ragas:context_recall": {
+      "calls": 1,
+      "input_tokens": 8772,
+      "output_tokens": 514,
+      "cost_usd": 0.001134
+     },
+     "ragas:factual_correctness": {
+      "calls": 4,
+      "input_tokens": 6862,
+      "output_tokens": 2586,
+      "cost_usd": 0.001979
+     }
+    },
+    "by_model": {
+     "claude-haiku-5-5": {
+      "calls": 18,
+      "input_tokens": 50735,
+      "output_tokens": 6683,
+      "cost_usd": 0.008415
+     }
+    },
+    "latency_ms": {
+     "p50": 1961.7,
+     "p95": 4952.7
+    }
+   }
+  },
+  {
+   "id": "q18",
+   "type": "lookup",
+   "status": "failed_checks",
+   "answerability": "partial",
+   "scores": {
+    "faithfulness": {
+     "value": 1.0
+    },
+    "answer_relevancy": {
+     "value": 0.7562
+    },
+    "context_precision_with_reference": {
+     "value": 0.7
+    },
+    "context_recall": {
+     "value": 1.0
+    },
+    "factual_correctness": {
+     "value": 0.61
+    }
+   },
+   "seconds": 34.2,
+   "usage": {
+    "calls": 18,
+    "failed_attempts": 0,
+    "input_tokens": 54018,
+    "output_tokens": 6382,
+    "cache_read": 0,
+    "cache_write": 0,
+    "cost_usd": 0.008593,
+    "unpriced_calls": 0,
+    "status_codes": {},
+    "by_stage": {
+     "ragas:faithfulness": {
+      "calls": 2,
+      "input_tokens": 10275,
+      "output_tokens": 1785,
+      "cost_usd": 0.00192
+     },
+     "ragas:factual_correctness": {
+      "calls": 4,
+      "input_tokens": 7297,
+      "output_tokens": 2310,
+      "cost_usd": 0.001885
+     },
+     "ragas:context_precision_with_reference": {
+      "calls": 8,
+      "input_tokens": 22251,
+      "output_tokens": 1606,
+      "cost_usd": 0.003028
+     },
+     "ragas:answer_relevancy": {
+      "calls": 3,
+      "input_tokens": 4911,
+      "output_tokens": 192,
+      "cost_usd": 0.000587
+     },
+     "ragas:context_recall": {
+      "calls": 1,
+      "input_tokens": 9284,
+      "output_tokens": 489,
+      "cost_usd": 0.001173
+     }
+    },
+    "by_model": {
+     "claude-haiku-5-5": {
+      "calls": 18,
+      "input_tokens": 54018,
+      "output_tokens": 6382,
+      "cost_usd": 0.008593
+     }
+    },
+    "latency_ms": {
+     "p50": 2242.9,
+     "p95": 4846.9
+    }
+   }
+  },
+  {
+   "id": "q19",
+   "type": "lookup",
+   "status": "answered",
+   "answerability": "full",
+   "scores": {
+    "faithfulness": {
+     "value": 0.9583
+    },
+    "answer_relevancy": {
+     "value": 0.6629
+    },
+    "context_precision_with_reference": {
+     "value": 1.0
+    },
+    "context_recall": {
+     "value": 1.0
+    },
+    "factual_correctness": {
+     "value": 0.85
+    }
+   },
+   "seconds": 24.8,
+   "usage": {
+    "calls": 18,
+    "failed_attempts": 0,
+    "input_tokens": 57735,
+    "output_tokens": 10400,
+    "cache_read": 0,
+    "cache_write": 0,
+    "cost_usd": 0.010973,
+    "unpriced_calls": 0,
+    "status_codes": {},
+    "by_stage": {
+     "ragas:faithfulness": {
+      "calls": 2,
+      "input_tokens": 11952,
+      "output_tokens": 3824,
+      "cost_usd": 0.003108
+     },
+     "ragas:context_precision_with_reference": {
+      "calls": 8,
+      "input_tokens": 23064,
+      "output_tokens": 1368,
+      "cost_usd": 0.002991
+     },
+     "ragas:factual_correctness": {
+      "calls": 4,
+      "input_tokens": 7960,
+      "output_tokens": 4341,
+      "cost_usd": 0.002967
+     },
+     "ragas:answer_relevancy": {
+      "calls": 3,
+      "input_tokens": 4515,
+      "output_tokens": 189,
+      "cost_usd": 0.000546
+     },
+     "ragas:context_recall": {
+      "calls": 1,
+      "input_tokens": 10244,
+      "output_tokens": 678,
+      "cost_usd": 0.001363
+     }
+    },
+    "by_model": {
+     "claude-haiku-5-5": {
+      "calls": 18,
+      "input_tokens": 57735,
+      "output_tokens": 10400,
+      "cost_usd": 0.010973
+     }
+    },
+    "latency_ms": {
+     "p50": 2159.1,
+     "p95": 5915.7
+    }
+   }
+  },
+  {
+   "id": "q20",
+   "type": "lookup",
+   "status": "answered",
+   "answerability": "partial",
+   "scores": {
+    "faithfulness": {
+     "value": 0.6667
+    },
+    "answer_relevancy": {
+     "value": 0.7189
+    },
+    "context_precision_with_reference": {
+     "value": 0.7
+    },
+    "context_recall": {
+     "value": 1.0
+    },
+    "factual_correctness": {
+     "value": 0.82
+    }
+   },
+   "seconds": 44.1,
+   "usage": {
+    "calls": 18,
+    "failed_attempts": 0,
+    "input_tokens": 58343,
+    "output_tokens": 6582,
+    "cache_read": 0,
+    "cache_write": 0,
+    "cost_usd": 0.009125,
+    "unpriced_calls": 0,
+    "status_codes": {},
+    "by_stage": {
+     "ragas:faithfulness": {
+      "calls": 2,
+      "input_tokens": 12025,
+      "output_tokens": 1616,
+      "cost_usd": 0.00201
+     },
+     "ragas:answer_relevancy": {
+      "calls": 3,
+      "input_tokens": 3975,
+      "output_tokens": 315,
+      "cost_usd": 0.000556
+     },
+     "ragas:context_precision_with_reference": {
+      "calls": 8,
+      "input_tokens": 24202,
+      "output_tokens": 1767,
+      "cost_usd": 0.003304
+     },
+     "ragas:context_recall": {
+      "calls": 1,
+      "input_tokens": 11347,
+      "output_tokens": 476,
+      "cost_usd": 0.001373
+     },
+     "ragas:factual_correctness": {
+      "calls": 4,
+      "input_tokens": 6794,
+      "output_tokens": 2408,
+      "cost_usd": 0.001883
+     }
+    },
+    "by_model": {
+     "claude-haiku-5-5": {
+      "calls": 18,
+      "input_tokens": 58343,
+      "output_tokens": 6582,
+      "cost_usd": 0.009127
+     }
+    },
+    "latency_ms": {
+     "p50": 2246.1,
+     "p95": 4467.4
+    }
+   }
+  },
+  {
+   "id": "q21",
+   "type": "lookup",
+   "status": "answered",
+   "answerability": "partial",
+   "scores": {
+    "faithfulness": {
+     "value": 0.9231
+    },
+    "answer_relevancy": {
+     "value": 0.8005
+    },
+    "context_precision_with_reference": {
+     "value": 0.9484
+    },
+    "context_recall": {
+     "value": 1.0
+    },
+    "factual_correctness": {
+     "value": 0.27
+    }
+   },
+   "seconds": 66.5,
+   "usage": {
+    "calls": 18,
+    "failed_attempts": 0,
+    "input_tokens": 53164,
+    "output_tokens": 6890,
+    "cache_read": 0,
+    "cache_write": 0,
+    "cost_usd": 0.008761,
+    "unpriced_calls": 0,
+    "status_codes": {},
+    "by_stage": {
+     "ragas:faithfulness": {
+      "calls": 2,
+      "input_tokens": 10331,
+      "output_tokens": 1989,
+      "cost_usd": 0.002028
+     },
+     "ragas:answer_relevancy": {
+      "calls": 3,
+      "input_tokens": 4599,
+      "output_tokens": 213,
+      "cost_usd": 0.000566
+     },
+     "ragas:factual_correctness": {
+      "calls": 4,
+      "input_tokens": 7048,
+      "output_tokens": 2437,
+      "cost_usd": 0.001924
+     },
+     "ragas:context_precision_with_reference": {
+      "calls": 8,
+      "input_tokens": 21814,
+      "output_tokens": 1831,
+      "cost_usd": 0.003097
+     },
+     "ragas:context_recall": {
+      "calls": 1,
+      "input_tokens": 9372,
+      "output_tokens": 420,
+      "cost_usd": 0.001147
+     }
+    },
+    "by_model": {
+     "claude-haiku-5-5": {
+      "calls": 18,
+      "input_tokens": 53164,
+      "output_tokens": 6890,
+      "cost_usd": 0.008761
+     }
+    },
+    "latency_ms": {
+     "p50": 2060.8,
+     "p95": 5065.2
+    }
+   }
+  },
+  {
+   "id": "q22",
+   "type": "lookup",
+   "status": "answered",
+   "answerability": "full",
+   "scores": {
+    "faithfulness": {
+     "value": 0.8571
+    },
+    "answer_relevancy": {
+     "value": 0.7107
+    },
+    "context_precision_with_reference": {
+     "value": 1.0
+    },
+    "context_recall": {
+     "value": 1.0
+    },
+    "factual_correctness": {
+     "value": 0.89
+    }
+   },
+   "seconds": 38.7,
+   "usage": {
+    "calls": 18,
+    "failed_attempts": 0,
+    "input_tokens": 50063,
+    "output_tokens": 5894,
+    "cache_read": 0,
+    "cache_write": 0,
+    "cost_usd": 0.007953,
+    "unpriced_calls": 0,
+    "status_codes": {},
+    "by_stage": {
+     "ragas:faithfulness": {
+      "calls": 2,
+      "input_tokens": 9637,
+      "output_tokens": 1529,
+      "cost_usd": 0.001729
+     },
+     "ragas:context_precision_with_reference": {
+      "calls": 8,
+      "input_tokens": 21379,
+      "output_tokens": 1462,
+      "cost_usd": 0.00287
+     },
+     "ragas:answer_relevancy": {
+      "calls": 3,
+      "input_tokens": 3672,
+      "output_tokens": 230,
+      "cost_usd": 0.000482
+     },
+     "ragas:factual_correctness": {
+      "calls": 4,
+      "input_tokens": 6382,
+      "output_tokens": 2202,
+      "cost_usd": 0.001739
+     },
+     "ragas:context_recall": {
+      "calls": 1,
+      "input_tokens": 8993,
+      "output_tokens": 471,
+      "cost_usd": 0.001135
+     }
+    },
+    "by_model": {
+     "claude-haiku-5-5": {
+      "calls": 18,
+      "input_tokens": 50063,
+      "output_tokens": 5894,
+      "cost_usd": 0.007955
+     }
+    },
+    "latency_ms": {
+     "p50": 2089.1,
+     "p95": 3832.6
+    }
+   }
+  },
+  {
+   "id": "q23",
+   "type": "multi_hop",
+   "status": "answered",
+   "answerability": "partial",
+   "scores": {
+    "faithfulness": {
+     "value": 0.7
+    },
+    "answer_relevancy": {
+     "value": 0.0
+    },
+    "context_precision_with_reference": {
+     "value": 0.5821
+    },
+    "context_recall": {
+     "value": 0.6667
+    },
+    "factual_correctness": {
+     "value": 0.25
+    }
+   },
+   "seconds": 60.4,
+   "usage": {
+    "calls": 18,
+    "failed_attempts": 0,
+    "input_tokens": 64893,
+    "output_tokens": 7259,
+    "cache_read": 0,
+    "cache_write": 0,
+    "cost_usd": 0.010119,
+    "unpriced_calls": 0,
+    "status_codes": {},
+    "by_stage": {
+     "ragas:faithfulness": {
+      "calls": 2,
+      "input_tokens": 13695,
+      "output_tokens": 1801,
+      "cost_usd": 0.00227
+     },
+     "ragas:answer_relevancy": {
+      "calls": 3,
+      "input_tokens": 4407,
+      "output_tokens": 213,
+      "cost_usd": 0.000547
+     },
+     "ragas:context_precision_with_reference": {
+      "calls": 8,
+      "input_tokens": 26630,
+      "output_tokens": 2174,
+      "cost_usd": 0.00375
+     },
+     "ragas:context_recall": {
+      "calls": 1,
+      "input_tokens": 13040,
+      "output_tokens": 671,
+      "cost_usd": 0.001639
+     },
+     "ragas:factual_correctness": {
+      "calls": 4,
+      "input_tokens": 7121,
+      "output_tokens": 2400,
+      "cost_usd": 0.001912
+     }
+    },
+    "by_model": {
+     "claude-haiku-5-5": {
+      "calls": 18,
+      "input_tokens": 64893,
+      "output_tokens": 7259,
+      "cost_usd": 0.010119
+     }
+    },
+    "latency_ms": {
+     "p50": 2598.8,
+     "p95": 4731.3
+    }
+   }
+  },
+  {
+   "id": "q24",
+   "type": "multi_hop",
+   "status": "answered",
+   "answerability": "partial",
+   "scores": {
+    "faithfulness": {
+     "value": 0.8889
+    },
+    "answer_relevancy": {
+     "value": 0.7987
+    },
+    "context_precision_with_reference": {
+     "value": 1.0
+    },
+    "context_recall": {
+     "value": 1.0
+    },
+    "factual_correctness": {
+     "value": 0.29
+    }
+   },
+   "seconds": 36.8,
+   "usage": {
+    "calls": 18,
+    "failed_attempts": 0,
+    "input_tokens": 59020,
+    "output_tokens": 7236,
+    "cache_read": 0,
+    "cache_write": 0,
+    "cost_usd": 0.00952,
+    "unpriced_calls": 0,
+    "status_codes": {},
+    "by_stage": {
+     "ragas:faithfulness": {
+      "calls": 2,
+      "input_tokens": 12012,
+      "output_tokens": 1817,
+      "cost_usd": 0.00211
+     },
+     "ragas:context_recall": {
+      "calls": 1,
+      "input_tokens": 11253,
+      "output_tokens": 503,
+      "cost_usd": 0.001377
+     },
+     "ragas:factual_correctness": {
+      "calls": 4,
+      "input_tokens": 7228,
+      "output_tokens": 2948,
+      "cost_usd": 0.002197
+     },
+     "ragas:context_precision_with_reference": {
+      "calls": 8,
+      "input_tokens": 24297,
+      "output_tokens": 1691,
+      "cost_usd": 0.003275
+     },
+     "ragas:answer_relevancy": {
+      "calls": 3,
+      "input_tokens": 4230,
+      "output_tokens": 277,
+      "cost_usd": 0.000561
+     }
+    },
+    "by_model": {
+     "claude-haiku-5-5": {
+      "calls": 18,
+      "input_tokens": 59020,
+      "output_tokens": 7236,
+      "cost_usd": 0.00952
+     }
+    },
+    "latency_ms": {
+     "p50": 2341.4,
+     "p95": 5144.3
+    }
+   }
+  },
+  {
+   "id": "q25",
+   "type": "multi_hop",
+   "status": "answered",
+   "answerability": "partial",
+   "scores": {
+    "faithfulness": {
+     "value": 0.8
+    },
+    "answer_relevancy": {
+     "value": 0.8578
+    },
+    "context_precision_with_reference": {
+     "value": 1.0
+    },
+    "context_recall": {
+     "value": 1.0
+    },
+    "factual_correctness": {
+     "value": 0.56
+    }
+   },
+   "seconds": 21.6,
+   "usage": {
+    "calls": 18,
+    "failed_attempts": 0,
+    "input_tokens": 55631,
+    "output_tokens": 7632,
+    "cache_read": 0,
+    "cache_write": 0,
+    "cost_usd": 0.009379,
+    "unpriced_calls": 0,
+    "status_codes": {},
+    "by_stage": {
+     "ragas:context_precision_with_reference": {
+      "calls": 8,
+      "input_tokens": 23019,
+      "output_tokens": 1529,
+      "cost_usd": 0.003067
+     },
+     "ragas:context_recall": {
+      "calls": 1,
+      "input_tokens": 9919,
+      "output_tokens": 465,
+      "cost_usd": 0.001224
+     },
+     "ragas:faithfulness": {
+      "calls": 2,
+      "input_tokens": 10953,
+      "output_tokens": 2242,
+      "cost_usd": 0.002216
+     },
+     "ragas:answer_relevancy": {
+      "calls": 3,
+      "input_tokens": 4371,
+      "output_tokens": 275,
+      "cost_usd": 0.000575
+     },
+     "ragas:factual_correctness": {
+      "calls": 4,
+      "input_tokens": 7369,
+      "output_tokens": 3121,
+      "cost_usd": 0.002297
+     }
+    },
+    "by_model": {
+     "claude-haiku-5-5": {
+      "calls": 18,
+      "input_tokens": 55631,
+      "output_tokens": 7632,
+      "cost_usd": 0.009379
+     }
+    },
+    "latency_ms": {
+     "p50": 2025.7,
+     "p95": 5284.6
+    }
+   }
+  },
+  {
+   "id": "q26",
+   "type": "multi_hop",
+   "status": "answered",
+   "answerability": "partial",
+   "scores": {
+    "faithfulness": {
+     "value": 0.7778
+    },
+    "answer_relevancy": {
+     "value": 0.7707
+    },
+    "context_precision_with_reference": {
+     "value": 1.0
+    },
+    "context_recall": {
+     "value": 0.5
+    },
+    "factual_correctness": {
+     "value": 0.4
+    }
+   },
+   "seconds": 55.6,
+   "usage": {
+    "calls": 18,
+    "failed_attempts": 0,
+    "input_tokens": 50164,
+    "output_tokens": 6255,
+    "cache_read": 0,
+    "cache_write": 0,
+    "cost_usd": 0.008144,
+    "unpriced_calls": 0,
+    "status_codes": {},
+    "by_stage": {
+     "ragas:faithfulness": {
+      "calls": 2,
+      "input_tokens": 9463,
+      "output_tokens": 1768,
+      "cost_usd": 0.00183
+     },
+     "ragas:context_precision_with_reference": {
+      "calls": 8,
+      "input_tokens": 21316,
+      "output_tokens": 1652,
+      "cost_usd": 0.002959
+     },
+     "ragas:answer_relevancy": {
+      "calls": 3,
+      "input_tokens": 4086,
+      "output_tokens": 272,
+      "cost_usd": 0.000544
+     },
+     "ragas:context_recall": {
+      "calls": 1,
+      "input_tokens": 8706,
+      "output_tokens": 423,
+      "cost_usd": 0.001082
+     },
+     "ragas:factual_correctness": {
+      "calls": 4,
+      "input_tokens": 6593,
+      "output_tokens": 2140,
+      "cost_usd": 0.001729
+     }
+    },
+    "by_model": {
+     "claude-haiku-5-5": {
+      "calls": 18,
+      "input_tokens": 50164,
+      "output_tokens": 6255,
+      "cost_usd": 0.008144
+     }
+    },
+    "latency_ms": {
+     "p50": 2026.8,
+     "p95": 4292.1
+    }
+   }
+  },
+  {
+   "id": "q27",
+   "type": "multi_hop",
+   "status": "answered",
+   "answerability": "partial",
+   "scores": {
+    "faithfulness": {
+     "value": 0.6667
+    },
+    "answer_relevancy": {
+     "value": 0.8629
+    },
+    "context_precision_with_reference": {
+     "value": 1.0
+    },
+    "context_recall": {
+     "value": 1.0
+    },
+    "factual_correctness": {
+     "value": 0.6
+    }
+   },
+   "seconds": 59.1,
+   "usage": {
+    "calls": 18,
+    "failed_attempts": 0,
+    "input_tokens": 57175,
+    "output_tokens": 9351,
+    "cache_read": 0,
+    "cache_write": 0,
+    "cost_usd": 0.010393,
+    "unpriced_calls": 0,
+    "status_codes": {},
+    "by_stage": {
+     "ragas:faithfulness": {
+      "calls": 2,
+      "input_tokens": 11089,
+      "output_tokens": 2244,
+      "cost_usd": 0.002231
+     },
+     "ragas:factual_correctness": {
+      "calls": 4,
+      "input_tokens": 8007,
+      "output_tokens": 4554,
+      "cost_usd": 0.003078
+     },
+     "ragas:context_precision_with_reference": {
+      "calls": 8,
+      "input_tokens": 23594,
+      "output_tokens": 1716,
+      "cost_usd": 0.003219
+     },
+     "ragas:context_recall": {
+      "calls": 1,
+      "input_tokens": 10144,
+      "output_tokens": 573,
+      "cost_usd": 0.001301
+     },
+     "ragas:answer_relevancy": {
+      "calls": 3,
+      "input_tokens": 4341,
+      "output_tokens": 264,
+      "cost_usd": 0.000566
+     }
+    },
+    "by_model": {
+     "claude-haiku-5-5": {
+      "calls": 18,
+      "input_tokens": 57175,
+      "output_tokens": 9351,
+      "cost_usd": 0.010395
+     }
+    },
+    "latency_ms": {
+     "p50": 2154.0,
+     "p95": 7592.3
+    }
+   }
+  },
+  {
+   "id": "q28",
+   "type": "multi_hop",
+   "status": "answered",
+   "answerability": "partial",
+   "scores": {
+    "faithfulness": {
+     "value": 0.9091
+    },
+    "answer_relevancy": {
+     "value": 0.6991
+    },
+    "context_precision_with_reference": {
+     "value": 0.75
+    },
+    "context_recall": {
+     "value": 1.0
+    },
+    "factual_correctness": {
+     "value": 0.2
+    }
+   },
+   "seconds": 45.9,
+   "usage": {
+    "calls": 18,
+    "failed_attempts": 0,
+    "input_tokens": 63792,
+    "output_tokens": 8552,
+    "cache_read": 0,
+    "cache_write": 0,
+    "cost_usd": 0.010655,
+    "unpriced_calls": 0,
+    "status_codes": {},
+    "by_stage": {
+     "ragas:faithfulness": {
+      "calls": 2,
+      "input_tokens": 13425,
+      "output_tokens": 2389,
+      "cost_usd": 0.002537
+     },
+     "ragas:answer_relevancy": {
+      "calls": 3,
+      "input_tokens": 4617,
+      "output_tokens": 306,
+      "cost_usd": 0.000615
+     },
+     "ragas:factual_correctness": {
+      "calls": 4,
+      "input_tokens": 7702,
+      "output_tokens": 3581,
+      "cost_usd": 0.002561
+     },
+     "ragas:context_precision_with_reference": {
+      "calls": 8,
+      "input_tokens": 25735,
+      "output_tokens": 1645,
+      "cost_usd": 0.003396
+     },
+     "ragas:context_recall": {
+      "calls": 1,
+      "input_tokens": 12313,
+      "output_tokens": 631,
+      "cost_usd": 0.001547
+     }
+    },
+    "by_model": {
+     "claude-haiku-5-5": {
+      "calls": 18,
+      "input_tokens": 63792,
+      "output_tokens": 8552,
+      "cost_usd": 0.010656
+     }
+    },
+    "latency_ms": {
+     "p50": 2170.7,
+     "p95": 4849.7
+    }
+   }
+  },
+  {
+   "id": "q29",
+   "type": "temporal",
+   "status": "failed_checks",
+   "answerability": "partial",
+   "scores": {
+    "faithfulness": {
+     "value": 1.0
+    },
+    "answer_relevancy": {
+     "value": 0.0
+    },
+    "context_precision_with_reference": {
+     "value": 0.25
+    },
+    "context_recall": {
+     "value": 0.0
+    },
+    "factual_correctness": {
+     "value": 0.4
+    }
+   },
+   "seconds": 36.5,
+   "usage": {
+    "calls": 18,
+    "failed_attempts": 0,
+    "input_tokens": 56346,
+    "output_tokens": 7840,
+    "cache_read": 0,
+    "cache_write": 0,
+    "cost_usd": 0.009555,
+    "unpriced_calls": 0,
+    "status_codes": {},
+    "by_stage": {
+     "ragas:faithfulness": {
+      "calls": 2,
+      "input_tokens": 10625,
+      "output_tokens": 1559,
+      "cost_usd": 0.001842
+     },
+     "ragas:answer_relevancy": {
+      "calls": 3,
+      "input_tokens": 4476,
+      "output_tokens": 252,
+      "cost_usd": 0.000574
+     },
+     "ragas:factual_correctness": {
+      "calls": 4,
+      "input_tokens": 7628,
+      "output_tokens": 3438,
+      "cost_usd": 0.002482
+     },
+     "ragas:context_precision_with_reference": {
+      "calls": 8,
+      "input_tokens": 23614,
+      "output_tokens": 1872,
+      "cost_usd": 0.003297
+     },
+     "ragas:context_recall": {
+      "calls": 1,
+      "input_tokens": 10003,
+      "output_tokens": 719,
+      "cost_usd": 0.00136
+     }
+    },
+    "by_model": {
+     "claude-haiku-5-5": {
+      "calls": 18,
+      "input_tokens": 56346,
+      "output_tokens": 7840,
+      "cost_usd": 0.009555
+     }
+    },
+    "latency_ms": {
+     "p50": 2277.8,
+     "p95": 4889.3
+    }
+   }
+  },
+  {
+   "id": "q30",
+   "type": "temporal",
+   "status": "answered",
+   "answerability": "full",
+   "scores": {
+    "faithfulness": {
+     "value": 0.9333
+    },
+    "answer_relevancy": {
+     "value": 0.7789
+    },
+    "context_precision_with_reference": {
+     "value": 0.95
+    },
+    "context_recall": {
+     "value": 1.0
+    },
+    "factual_correctness": {
+     "value": 0.57
+    }
+   },
+   "seconds": 42.4,
+   "usage": {
+    "calls": 18,
+    "failed_attempts": 0,
+    "input_tokens": 55771,
+    "output_tokens": 8505,
+    "cache_read": 0,
+    "cache_write": 0,
+    "cost_usd": 0.00983,
+    "unpriced_calls": 0,
+    "status_codes": {},
+    "by_stage": {
+     "ragas:faithfulness": {
+      "calls": 2,
+      "input_tokens": 10851,
+      "output_tokens": 2529,
+      "cost_usd": 0.00235
+     },
+     "ragas:context_recall": {
+      "calls": 1,
+      "input_tokens": 9943,
+      "output_tokens": 690,
+      "cost_usd": 0.001339
+     },
+     "ragas:context_precision_with_reference": {
+      "calls": 8,
+      "input_tokens": 23330,
+      "output_tokens": 1860,
+      "cost_usd": 0.003264
+     },
+     "ragas:factual_correctness": {
+      "calls": 4,
+      "input_tokens": 7381,
+      "output_tokens": 3238,
+      "cost_usd": 0.002357
+     },
+     "ragas:answer_relevancy": {
+      "calls": 3,
+      "input_tokens": 4266,
+      "output_tokens": 188,
+      "cost_usd": 0.00052
+     }
+    },
+    "by_model": {
+     "claude-haiku-5-5": {
+      "calls": 18,
+      "input_tokens": 55771,
+      "output_tokens": 8505,
+      "cost_usd": 0.00983
+     }
+    },
+    "latency_ms": {
+     "p50": 2414.8,
+     "p95": 5589.7
+    }
+   }
+  },
+  {
+   "id": "q31",
+   "type": "temporal",
+   "status": "answered",
+   "answerability": "partial",
+   "scores": {
+    "faithfulness": {
+     "value": 0.8182
+    },
+    "answer_relevancy": {
+     "value": 0.7873
+    },
+    "context_precision_with_reference": {
+     "value": 0.9167
+    },
+    "context_recall": {
+     "value": 1.0
+    },
+    "factual_correctness": {
+     "value": 0.86
+    }
+   },
+   "seconds": 51.2,
+   "usage": {
+    "calls": 18,
+    "failed_attempts": 0,
+    "input_tokens": 51781,
+    "output_tokens": 8671,
+    "cache_read": 0,
+    "cache_write": 0,
+    "cost_usd": 0.009514,
+    "unpriced_calls": 0,
+    "status_codes": {},
+    "by_stage": {
+     "ragas:faithfulness": {
+      "calls": 2,
+      "input_tokens": 9341,
+      "output_tokens": 2322,
+      "cost_usd": 0.002095
+     },
+     "ragas:answer_relevancy": {
+      "calls": 3,
+      "input_tokens": 4527,
+      "output_tokens": 341,
+      "cost_usd": 0.000623
+     },
+     "ragas:context_recall": {
+      "calls": 1,
+      "input_tokens": 8303,
+      "output_tokens": 666,
+      "cost_usd": 0.001163
+     },
+     "ragas:context_precision_with_reference": {
+      "calls": 8,
+      "input_tokens": 21802,
+      "output_tokens": 1830,
+      "cost_usd": 0.003096
+     },
+     "ragas:factual_correctness": {
+      "calls": 4,
+      "input_tokens": 7808,
+      "output_tokens": 3512,
+      "cost_usd": 0.002537
+     }
+    },
+    "by_model": {
+     "claude-haiku-5-5": {
+      "calls": 18,
+      "input_tokens": 51781,
+      "output_tokens": 8671,
+      "cost_usd": 0.009513
+     }
+    },
+    "latency_ms": {
+     "p50": 2478.7,
+     "p95": 6210.1
+    }
+   }
+  },
+  {
+   "id": "q32",
+   "type": "temporal",
+   "status": "failed_checks",
+   "answerability": "full",
+   "scores": {
+    "faithfulness": {
+     "value": 1.0
+    },
+    "answer_relevancy": {
+     "value": 0.8502
+    },
+    "context_precision_with_reference": {
+     "value": 0.75
+    },
+    "context_recall": {
+     "value": 0.5
+    },
+    "factual_correctness": {
+     "value": 0.56
+    }
+   },
+   "seconds": 39.2,
+   "usage": {
+    "calls": 18,
+    "failed_attempts": 0,
+    "input_tokens": 61589,
+    "output_tokens": 7315,
+    "cache_read": 0,
+    "cache_write": 0,
+    "cost_usd": 0.009816,
+    "unpriced_calls": 0,
+    "status_codes": {},
+    "by_stage": {
+     "ragas:faithfulness": {
+      "calls": 2,
+      "input_tokens": 12587,
+      "output_tokens": 1183,
+      "cost_usd": 0.00185
+     },
+     "ragas:context_recall": {
+      "calls": 1,
+      "input_tokens": 12083,
+      "output_tokens": 605,
+      "cost_usd": 0.001511
+     },
+     "ragas:factual_correctness": {
+      "calls": 4,
+      "input_tokens": 7459,
+      "output_tokens": 3510,
+      "cost_usd": 0.002501
+     },
+     "ragas:context_precision_with_reference": {
+      "calls": 8,
+      "input_tokens": 25344,
+      "output_tokens": 1713,
+      "cost_usd": 0.00339
+     },
+     "ragas:answer_relevancy": {
+      "calls": 3,
+      "input_tokens": 4116,
+      "output_tokens": 304,
+      "cost_usd": 0.000563
+     }
+    },
+    "by_model": {
+     "claude-haiku-5-5": {
+      "calls": 18,
+      "input_tokens": 61589,
+      "output_tokens": 7315,
+      "cost_usd": 0.009815
+     }
+    },
+    "latency_ms": {
+     "p50": 2245.4,
+     "p95": 4656.0
+    }
+   }
+  },
+  {
+   "id": "q33",
+   "type": "temporal",
+   "status": "answered",
+   "answerability": "full",
+   "scores": {
+    "faithfulness": {
+     "value": 0.875
+    },
+    "answer_relevancy": {
+     "value": 0.7806
+    },
+    "context_precision_with_reference": {
+     "value": 1.0
+    },
+    "context_recall": {
+     "value": 1.0
+    },
+    "factual_correctness": {
+     "value": 0.86
+    }
+   },
+   "seconds": 55.8,
+   "usage": {
+    "calls": 18,
+    "failed_attempts": 0,
+    "input_tokens": 46537,
+    "output_tokens": 5677,
+    "cache_read": 0,
+    "cache_write": 0,
+    "cost_usd": 0.007492,
+    "unpriced_calls": 0,
+    "status_codes": {},
+    "by_stage": {
+     "ragas:factual_correctness": {
+      "calls": 4,
+      "input_tokens": 6214,
+      "output_tokens": 2377,
+      "cost_usd": 0.00181
+     },
+     "ragas:context_recall": {
+      "calls": 1,
+      "input_tokens": 7978,
+      "output_tokens": 483,
+      "cost_usd": 0.001039
+     },
+     "ragas:faithfulness": {
+      "calls": 2,
+      "input_tokens": 8389,
+      "output_tokens": 1289,
+      "cost_usd": 0.001483
+     },
+     "ragas:answer_relevancy": {
+      "calls": 3,
+      "input_tokens": 3627,
+      "output_tokens": 270,
+      "cost_usd": 0.000497
+     },
+     "ragas:context_precision_with_reference": {
+      "calls": 8,
+      "input_tokens": 20329,
+      "output_tokens": 1258,
+      "cost_usd": 0.002663
+     }
+    },
+    "by_model": {
+     "claude-haiku-5-5": {
+      "calls": 18,
+      "input_tokens": 46537,
+      "output_tokens": 5677,
+      "cost_usd": 0.007492
+     }
+    },
+    "latency_ms": {
+     "p50": 1809.8,
+     "p95": 4024.8
+    }
+   }
+  },
+  {
+   "id": "q34",
+   "type": "temporal",
+   "status": "answered",
+   "answerability": "full",
+   "scores": {
+    "faithfulness": {
+     "value": 0.8571
+    },
+    "answer_relevancy": {
+     "value": 0.8821
+    },
+    "context_precision_with_reference": {
+     "value": 0.8542
+    },
+    "context_recall": {
+     "value": 1.0
+    },
+    "factual_correctness": {
+     "value": 0.76
+    }
+   },
+   "seconds": 61.4,
+   "usage": {
+    "calls": 18,
+    "failed_attempts": 0,
+    "input_tokens": 53043,
+    "output_tokens": 9883,
+    "cache_read": 0,
+    "cache_write": 0,
+    "cost_usd": 0.010246,
+    "unpriced_calls": 0,
+    "status_codes": {},
+    "by_stage": {
+     "ragas:factual_correctness": {
+      "calls": 4,
+      "input_tokens": 8029,
+      "output_tokens": 4484,
+      "cost_usd": 0.003044
+     },
+     "ragas:answer_relevancy": {
+      "calls": 3,
+      "input_tokens": 4308,
+      "output_tokens": 365,
+      "cost_usd": 0.000613
+     },
+     "ragas:faithfulness": {
+      "calls": 2,
+      "input_tokens": 10050,
+      "output_tokens": 3017,
+      "cost_usd": 0.002514
+     },
+     "ragas:context_recall": {
+      "calls": 1,
+      "input_tokens": 8722,
+      "output_tokens": 507,
+      "cost_usd": 0.001126
+     },
+     "ragas:context_precision_with_reference": {
+      "calls": 8,
+      "input_tokens": 21934,
+      "output_tokens": 1510,
+      "cost_usd": 0.002949
+     }
+    },
+    "by_model": {
+     "claude-haiku-5-5": {
+      "calls": 18,
+      "input_tokens": 53043,
+      "output_tokens": 9883,
+      "cost_usd": 0.010247
+     }
+    },
+    "latency_ms": {
+     "p50": 2223.6,
+     "p95": 6060.2
+    }
+   }
+  },
+  {
+   "id": "q35",
+   "type": "false_premise",
+   "status": "answered",
+   "answerability": "full",
+   "scores": {
+    "faithfulness": {
+     "value": 0.6667
+    },
+    "answer_relevancy": {
+     "value": 0.7504
+    },
+    "context_precision_with_reference": {
+     "value": 1.0
+    },
+    "context_recall": {
+     "value": 1.0
+    },
+    "factual_correctness": {
+     "value": 0.55
+    }
+   },
+   "seconds": 37.8,
+   "usage": {
+    "calls": 18,
+    "failed_attempts": 0,
+    "input_tokens": 48080,
+    "output_tokens": 5373,
+    "cache_read": 0,
+    "cache_write": 0,
+    "cost_usd": 0.007494,
+    "unpriced_calls": 0,
+    "status_codes": {},
+    "by_stage": {
+     "ragas:context_precision_with_reference": {
+      "calls": 8,
+      "input_tokens": 20626,
+      "output_tokens": 1486,
+      "cost_usd": 0.002806
+     },
+     "ragas:factual_correctness": {
+      "calls": 4,
+      "input_tokens": 6058,
+      "output_tokens": 1641,
+      "cost_usd": 0.001426
+     },
+     "ragas:answer_relevancy": {
+      "calls": 3,
+      "input_tokens": 3723,
+      "output_tokens": 401,
+      "cost_usd": 0.000573
+     },
+     "ragas:context_recall": {
+      "calls": 1,
+      "input_tokens": 8541,
+      "output_tokens": 359,
+      "cost_usd": 0.001034
+     },
+     "ragas:faithfulness": {
+      "calls": 2,
+      "input_tokens": 9132,
+      "output_tokens": 1486,
+      "cost_usd": 0.001656
+     }
+    },
+    "by_model": {
+     "claude-haiku-5-5": {
+      "calls": 18,
+      "input_tokens": 48080,
+      "output_tokens": 5373,
+      "cost_usd": 0.007495
+     }
+    },
+    "latency_ms": {
+     "p50": 2178.1,
+     "p95": 4035.4
+    }
+   }
+  },
+  {
+   "id": "q36",
+   "type": "false_premise",
+   "status": "answered",
+   "answerability": "partial",
+   "scores": {
+    "faithfulness": {
+     "value": 0.9
+    },
+    "answer_relevancy": {
+     "value": 0.0
+    },
+    "context_precision_with_reference": {
+     "value": 0.2917
+    },
+    "context_recall": {
+     "value": 1.0
+    },
+    "factual_correctness": {
+     "value": 0.35
+    }
+   },
+   "seconds": 35.8,
+   "usage": {
+    "calls": 18,
+    "failed_attempts": 0,
+    "input_tokens": 61387,
+    "output_tokens": 5987,
+    "cache_read": 0,
+    "cache_write": 0,
+    "cost_usd": 0.009132,
+    "unpriced_calls": 0,
+    "status_codes": {},
+    "by_stage": {
+     "ragas:faithfulness": {
+      "calls": 2,
+      "input_tokens": 12818,
+      "output_tokens": 1601,
+      "cost_usd": 0.002083
+     },
+     "ragas:factual_correctness": {
+      "calls": 4,
+      "input_tokens": 6990,
+      "output_tokens": 2256,
+      "cost_usd": 0.001826
+     },
+     "ragas:context_precision_with_reference": {
+      "calls": 8,
+      "input_tokens": 25038,
+      "output_tokens": 1394,
+      "cost_usd": 0.0032
+     },
+     "ragas:answer_relevancy": {
+      "calls": 3,
+      "input_tokens": 4428,
+      "output_tokens": 273,
+      "cost_usd": 0.00058
+     },
+     "ragas:context_recall": {
+      "calls": 1,
+      "input_tokens": 12113,
+      "output_tokens": 463,
+      "cost_usd": 0.001443
+     }
+    },
+    "by_model": {
+     "claude-haiku-5-5": {
+      "calls": 18,
+      "input_tokens": 61387,
+      "output_tokens": 5987,
+      "cost_usd": 0.009133
+     }
+    },
+    "latency_ms": {
+     "p50": 2035.0,
+     "p95": 4937.8
+    }
+   }
+  },
+  {
+   "id": "q37",
+   "type": "false_premise",
+   "status": "repaired",
+   "answerability": "partial",
+   "scores": {
+    "faithfulness": {
+     "value": 0.875
+    },
+    "answer_relevancy": {
+     "value": 0.7359
+    },
+    "context_precision_with_reference": {
+     "value": 1.0
+    },
+    "context_recall": {
+     "value": 1.0
+    },
+    "factual_correctness": {
+     "value": 0.75
+    }
+   },
+   "seconds": 36.4,
+   "usage": {
+    "calls": 18,
+    "failed_attempts": 0,
+    "input_tokens": 49104,
+    "output_tokens": 5687,
+    "cache_read": 0,
+    "cache_write": 0,
+    "cost_usd": 0.007754,
+    "unpriced_calls": 0,
+    "status_codes": {},
+    "by_stage": {
+     "ragas:faithfulness": {
+      "calls": 2,
+      "input_tokens": 9023,
+      "output_tokens": 1556,
+      "cost_usd": 0.00168
+     },
+     "ragas:answer_relevancy": {
+      "calls": 3,
+      "input_tokens": 3876,
+      "output_tokens": 201,
+      "cost_usd": 0.000489
+     },
+     "ragas:context_recall": {
+      "calls": 1,
+      "input_tokens": 8399,
+      "output_tokens": 460,
+      "cost_usd": 0.00107
+     },
+     "ragas:context_precision_with_reference": {
+      "calls": 8,
+      "input_tokens": 21303,
+      "output_tokens": 1425,
+      "cost_usd": 0.002842
+     },
+     "ragas:factual_correctness": {
+      "calls": 4,
+      "input_tokens": 6503,
+      "output_tokens": 2045,
+      "cost_usd": 0.001674
+     }
+    },
+    "by_model": {
+     "claude-haiku-5-5": {
+      "calls": 18,
+      "input_tokens": 49104,
+      "output_tokens": 5687,
+      "cost_usd": 0.007755
+     }
+    },
+    "latency_ms": {
+     "p50": 2276.2,
+     "p95": 3733.5
+    }
+   }
+  },
+  {
+   "id": "q38",
+   "type": "no_diacritics",
+   "status": "answered",
+   "answerability": "full",
+   "scores": {
+    "faithfulness": {
+     "value": 0.5556
+    },
+    "answer_relevancy": {
+     "value": 0.3596
+    },
+    "context_precision_with_reference": {
+     "value": 0.8056
+    },
+    "context_recall": {
+     "value": 1.0
+    },
+    "factual_correctness": {
+     "value": 0.2
+    }
+   },
+   "seconds": 44.6,
+   "usage": {
+    "calls": 18,
+    "failed_attempts": 0,
+    "input_tokens": 56453,
+    "output_tokens": 6413,
+    "cache_read": 0,
+    "cache_write": 0,
+    "cost_usd": 0.008852,
+    "unpriced_calls": 0,
+    "status_codes": {},
+    "by_stage": {
+     "ragas:faithfulness": {
+      "calls": 2,
+      "input_tokens": 11953,
+      "output_tokens": 2019,
+      "cost_usd": 0.002205
+     },
+     "ragas:factual_correctness": {
+      "calls": 4,
+      "input_tokens": 6379,
+      "output_tokens": 1877,
+      "cost_usd": 0.001576
+     },
+     "ragas:context_precision_with_reference": {
+      "calls": 8,
+      "input_tokens": 23106,
+      "output_tokens": 1881,
+      "cost_usd": 0.003251
+     },
+     "ragas:context_recall": {
+      "calls": 1,
+      "input_tokens": 11070,
+      "output_tokens": 388,
+      "cost_usd": 0.001301
+     },
+     "ragas:answer_relevancy": {
+      "calls": 3,
+      "input_tokens": 3945,
+      "output_tokens": 248,
+      "cost_usd": 0.000518
+     }
+    },
+    "by_model": {
+     "claude-haiku-5-5": {
+      "calls": 18,
+      "input_tokens": 56453,
+      "output_tokens": 6413,
+      "cost_usd": 0.008851
+     }
+    },
+    "latency_ms": {
+     "p50": 2269.2,
+     "p95": 3991.6
+    }
+   }
+  },
+  {
+   "id": "q39",
+   "type": "no_diacritics",
+   "status": "failed_checks",
+   "answerability": "partial",
+   "scores": {
+    "faithfulness": {
+     "value": 1.0
+    },
+    "answer_relevancy": {
+     "value": 0.0
+    },
+    "context_precision_with_reference": {
+     "value": 0.4167
+    },
+    "context_recall": {
+     "value": 0.6667
+    },
+    "factual_correctness": {
+     "value": 0.42
+    }
+   },
+   "seconds": 85.0,
+   "usage": {
+    "calls": 18,
+    "failed_attempts": 0,
+    "input_tokens": 58290,
+    "output_tokens": 7305,
+    "cache_read": 0,
+    "cache_write": 0,
+    "cost_usd": 0.009481,
+    "unpriced_calls": 0,
+    "status_codes": {},
+    "by_stage": {
+     "ragas:faithfulness": {
+      "calls": 2,
+      "input_tokens": 11478,
+      "output_tokens": 1830,
+      "cost_usd": 0.002063
+     },
+     "ragas:answer_relevancy": {
+      "calls": 3,
+      "input_tokens": 4479,
+      "output_tokens": 244,
+      "cost_usd": 0.000569
+     },
+     "ragas:context_recall": {
+      "calls": 1,
+      "input_tokens": 10789,
+      "output_tokens": 718,
+      "cost_usd": 0.001438
+     },
+     "ragas:context_precision_with_reference": {
+      "calls": 8,
+      "input_tokens": 24218,
+      "output_tokens": 1773,
+      "cost_usd": 0.003309
+     },
+     "ragas:factual_correctness": {
+      "calls": 4,
+      "input_tokens": 7326,
+      "output_tokens": 2740,
+      "cost_usd": 0.002102
+     }
+    },
+    "by_model": {
+     "claude-haiku-5-5": {
+      "calls": 18,
+      "input_tokens": 58290,
+      "output_tokens": 7305,
+      "cost_usd": 0.009481
+     }
+    },
+    "latency_ms": {
+     "p50": 2383.4,
+     "p95": 4903.7
+    }
+   }
+  },
+  {
+   "id": "q40",
+   "type": "no_diacritics",
+   "status": "answered",
+   "answerability": "full",
+   "scores": {
+    "faithfulness": {
+     "value": 0.9333
+    },
+    "answer_relevancy": {
+     "value": 0.4215
+    },
+    "context_precision_with_reference": {
+     "value": 1.0
+    },
+    "context_recall": {
+     "value": 1.0
+    },
+    "factual_correctness": {
+     "value": 0.44
+    }
+   },
+   "seconds": 35.9,
+   "usage": {
+    "calls": 18,
+    "failed_attempts": 0,
+    "input_tokens": 48277,
+    "output_tokens": 9021,
+    "cache_read": 0,
+    "cache_write": 0,
+    "cost_usd": 0.009338,
+    "unpriced_calls": 0,
+    "status_codes": {},
+    "by_stage": {
+     "ragas:faithfulness": {
+      "calls": 2,
+      "input_tokens": 8630,
+      "output_tokens": 3092,
+      "cost_usd": 0.002409
+     },
+     "ragas:context_precision_with_reference": {
+      "calls": 8,
+      "input_tokens": 20061,
+      "output_tokens": 1400,
+      "cost_usd": 0.002706
+     },
+     "ragas:context_recall": {
+      "calls": 1,
+      "input_tokens": 7164,
+      "output_tokens": 395,
+      "cost_usd": 0.000914
+     },
+     "ragas:factual_correctness": {
+      "calls": 4,
+      "input_tokens": 7859,
+      "output_tokens": 3753,
+      "cost_usd": 0.002662
+     },
+     "ragas:answer_relevancy": {
+      "calls": 3,
+      "input_tokens": 4563,
+      "output_tokens": 381,
+      "cost_usd": 0.000648
+     }
+    },
+    "by_model": {
+     "claude-haiku-5-5": {
+      "calls": 18,
+      "input_tokens": 48277,
+      "output_tokens": 9021,
+      "cost_usd": 0.009339
+     }
+    },
+    "latency_ms": {
+     "p50": 1882.2,
+     "p95": 5997.0
+    }
+   }
+  },
+  {
+   "id": "q41",
+   "type": "partial",
+   "status": "answered",
+   "answerability": "partial",
+   "scores": {
+    "faithfulness": {
+     "value": 0.9167
+    },
+    "answer_relevancy": {
+     "value": 0.8975
+    },
+    "context_precision_with_reference": {
+     "value": 0.25
+    },
+    "context_recall": {
+     "value": 0.5
+    },
+    "factual_correctness": {
+     "value": 0.63
+    }
+   },
+   "seconds": 47.7,
+   "usage": {
+    "calls": 18,
+    "failed_attempts": 0,
+    "input_tokens": 58200,
+    "output_tokens": 7872,
+    "cache_read": 0,
+    "cache_write": 0,
+    "cost_usd": 0.009756,
+    "unpriced_calls": 0,
+    "status_codes": {},
+    "by_stage": {
+     "ragas:faithfulness": {
+      "calls": 2,
+      "input_tokens": 11951,
+      "output_tokens": 2203,
+      "cost_usd": 0.002296
+     },
+     "ragas:factual_correctness": {
+      "calls": 4,
+      "input_tokens": 7215,
+      "output_tokens": 3138,
+      "cost_usd": 0.002291
+     },
+     "ragas:answer_relevancy": {
+      "calls": 3,
+      "input_tokens": 4170,
+      "output_tokens": 283,
+      "cost_usd": 0.000558
+     },
+     "ragas:context_precision_with_reference": {
+      "calls": 8,
+      "input_tokens": 23835,
+      "output_tokens": 1618,
+      "cost_usd": 0.003192
+     },
+     "ragas:context_recall": {
+      "calls": 1,
+      "input_tokens": 11029,
+      "output_tokens": 630,
+      "cost_usd": 0.001418
+     }
+    },
+    "by_model": {
+     "claude-haiku-5-5": {
+      "calls": 18,
+      "input_tokens": 58200,
+      "output_tokens": 7872,
+      "cost_usd": 0.009757
+     }
+    },
+    "latency_ms": {
+     "p50": 2020.7,
+     "p95": 4889.1
+    }
+   }
+  },
+  {
+   "id": "q42",
+   "type": "partial",
+   "status": "answered",
+   "answerability": "partial",
+   "scores": {
+    "faithfulness": {
+     "value": 0.9091
+    },
+    "answer_relevancy": {
+     "value": 0.8215
+    },
+    "context_precision_with_reference": {
+     "value": 1.0
+    },
+    "context_recall": {
+     "value": 1.0
+    },
+    "factual_correctness": {
+     "value": 0.35
+    }
+   },
+   "seconds": 58.7,
+   "usage": {
+    "calls": 18,
+    "failed_attempts": 0,
+    "input_tokens": 57454,
+    "output_tokens": 6471,
+    "cache_read": 0,
+    "cache_write": 0,
+    "cost_usd": 0.008981,
+    "unpriced_calls": 0,
+    "status_codes": {},
+    "by_stage": {
+     "ragas:faithfulness": {
+      "calls": 2,
+      "input_tokens": 11676,
+      "output_tokens": 1683,
+      "cost_usd": 0.00201
+     },
+     "ragas:factual_correctness": {
+      "calls": 4,
+      "input_tokens": 6986,
+      "output_tokens": 2376,
+      "cost_usd": 0.001887
+     },
+     "ragas:context_recall": {
+      "calls": 1,
+      "input_tokens": 10872,
+      "output_tokens": 525,
+      "cost_usd": 0.00135
+     },
+     "ragas:answer_relevancy": {
+      "calls": 3,
+      "input_tokens": 4389,
+      "output_tokens": 278,
+      "cost_usd": 0.000577
+     },
+     "ragas:context_precision_with_reference": {
+      "calls": 8,
+      "input_tokens": 23531,
+      "output_tokens": 1609,
+      "cost_usd": 0.003158
+     }
+    },
+    "by_model": {
+     "claude-haiku-5-5": {
+      "calls": 18,
+      "input_tokens": 57454,
+      "output_tokens": 6471,
+      "cost_usd": 0.008983
+     }
+    },
+    "latency_ms": {
+     "p50": 2254.2,
+     "p95": 4467.4
+    }
+   }
+  },
+  {
+   "id": "q43",
+   "type": "partial",
+   "status": "answered",
+   "answerability": "partial",
+   "scores": {
+    "faithfulness": {
+     "value": 0.7273
+    },
+    "answer_relevancy": {
+     "value": 0.0
+    },
+    "context_precision_with_reference": {
+     "value": 1.0
+    },
+    "context_recall": {
+     "value": 0.5
+    },
+    "factual_correctness": {
+     "value": 0.78
+    }
+   },
+   "seconds": 29.3,
+   "usage": {
+    "calls": 18,
+    "failed_attempts": 0,
+    "input_tokens": 55507,
+    "output_tokens": 6986,
+    "cache_read": 0,
+    "cache_write": 0,
+    "cost_usd": 0.009044,
+    "unpriced_calls": 0,
+    "status_codes": {},
+    "by_stage": {
+     "ragas:faithfulness": {
+      "calls": 2,
+      "input_tokens": 10996,
+      "output_tokens": 1827,
+      "cost_usd": 0.002013
+     },
+     "ragas:answer_relevancy": {
+      "calls": 3,
+      "input_tokens": 4257,
+      "output_tokens": 214,
+      "cost_usd": 0.000533
+     },
+     "ragas:context_recall": {
+      "calls": 1,
+      "input_tokens": 10229,
+      "output_tokens": 675,
+      "cost_usd": 0.00136
+     },
+     "ragas:factual_correctness": {
+      "calls": 4,
+      "input_tokens": 7032,
+      "output_tokens": 2703,
+      "cost_usd": 0.002055
+     },
+     "ragas:context_precision_with_reference": {
+      "calls": 8,
+      "input_tokens": 22993,
+      "output_tokens": 1567,
+      "cost_usd": 0.003083
+     }
+    },
+    "by_model": {
+     "claude-haiku-5-5": {
+      "calls": 18,
+      "input_tokens": 55507,
+      "output_tokens": 6986,
+      "cost_usd": 0.009044
+     }
+    },
+    "latency_ms": {
+     "p50": 2323.5,
+     "p95": 5604.3
+    }
+   }
+  },
+  {
+   "id": "q44",
+   "type": "partial",
+   "status": "answered",
+   "answerability": "partial",
+   "scores": {
+    "faithfulness": {
+     "value": 0.8571
+    },
+    "answer_relevancy": {
+     "value": 0.8756
+    },
+    "context_precision_with_reference": {
+     "value": 0.8333
+    },
+    "context_recall": {
+     "value": 1.0
+    },
+    "factual_correctness": {
+     "value": 0.75
+    }
+   },
+   "seconds": 26.7,
+   "usage": {
+    "calls": 18,
+    "failed_attempts": 0,
+    "input_tokens": 59355,
+    "output_tokens": 7642,
+    "cache_read": 0,
+    "cache_write": 0,
+    "cost_usd": 0.009756,
+    "unpriced_calls": 0,
+    "status_codes": {},
+    "by_stage": {
+     "ragas:faithfulness": {
+      "calls": 2,
+      "input_tokens": 12203,
+      "output_tokens": 1535,
+      "cost_usd": 0.001988
+     },
+     "ragas:answer_relevancy": {
+      "calls": 3,
+      "input_tokens": 4242,
+      "output_tokens": 247,
+      "cost_usd": 0.000547
+     },
+     "ragas:context_precision_with_reference": {
+      "calls": 8,
+      "input_tokens": 24421,
+      "output_tokens": 1734,
+      "cost_usd": 0.00331
+     },
+     "ragas:context_recall": {
+      "calls": 1,
+      "input_tokens": 11468,
+      "output_tokens": 1262,
+      "cost_usd": 0.001778
+     },
+     "ragas:factual_correctness": {
+      "calls": 4,
+      "input_tokens": 7021,
+      "output_tokens": 2864,
+      "cost_usd": 0.002133
+     }
+    },
+    "by_model": {
+     "claude-haiku-5-5": {
+      "calls": 18,
+      "input_tokens": 59355,
+      "output_tokens": 7642,
+      "cost_usd": 0.009756
+     }
+    },
+    "latency_ms": {
+     "p50": 2268.2,
+     "p95": 4913.2
+    }
+   }
+  }
+ ]
+}
