@@ -172,3 +172,43 @@ def test_the_result_serializes_and_prints(make_pipeline):
     assert payload["status"] == "repaired" and payload["sources"][0]["provision"] == "Điều 26"
     text = format_result(result)
     assert "checks, after repair: passed" in text and "Nguồn:" in text
+
+
+def test_a_broken_repair_does_not_replace_the_first_answer(make_pipeline):
+    def first(messages):
+        n = n_of(messages, "Điều 26.")
+        return AnswerOutput(
+            answer=f"Tối đa 100 triệu đồng mỗi tháng [{n}]. Hôm nay là 12/12/2026.",
+            citations=[Citation(id=n, quote=D26_QUOTE)],
+            answerability="full",
+        )
+
+    broken = AnswerOutput(answer="Câu hỏi nói quy định này ", citations=[], answerability="full")
+    pipeline, _, answer_chat = make_pipeline([first, broken])
+    result = pipeline.answer(QUESTION)
+    assert len(answer_chat.calls) == 2
+    assert result.status == "failed_checks" and result.outputs["kept"] == "first"
+    assert result.answer.startswith("Tối đa 100 triệu đồng")
+    assert result.checks["repair"]["citations"]["issues"][0]["rule"] == "answer_without_marker"
+    assert result.checks["final"] == result.checks["first"]
+    assert result.sources and result.sources[0].provision == "Điều 26"
+
+
+def test_settle_keeps_the_output_with_fewer_problems():
+    from generation.answer import Checks, settle
+    from guardrails.citation_check import CheckReport, Issue
+
+    def checks(n):
+        issues = [Issue("sentence_without_marker", f"p{i}") for i in range(n)]
+        return Checks(CheckReport("citations", issues, {}), CheckReport("numbers", [], {}))
+
+    a = AnswerOutput(answer="a [1]", citations=[], answerability="full")
+    b = AnswerOutput(answer="b [1]", citations=[], answerability="full")
+    none = AnswerOutput(answer="không có", citations=[], answerability="none")
+    assert settle(a, checks(0))[0::3] == ("answered", "first")
+    assert settle(none, checks(2))[0::3] == ("refused_by_model", "first")
+    assert settle(a, checks(2))[0::3] == ("failed_checks", "first")
+    assert settle(a, checks(2), b, checks(0))[0::3] == ("repaired", "repair")
+    assert settle(a, checks(2), b, checks(1))[0::3] == ("failed_checks", "repair")
+    assert settle(a, checks(1), b, checks(1))[0::3] == ("failed_checks", "first")
+    assert settle(a, checks(1), none, checks(0))[0::3] == ("refused_by_model", "repair")

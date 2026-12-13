@@ -54,9 +54,12 @@ from generation.answer import (
     AnswerOutput,
     AnswerPipeline,
     AnswerResult,
+    build_sources,
     check_answer,
+    citation_flags,
     context_from_entries,
     load_pipeline,
+    settle,
 )
 from generation.llm import LIMITER, LLM_PACKAGES, model_info
 from generation.prompts import ANSWER_PROMPT_VERSION, QUERY_PROMPT_VERSION, prompt_hash
@@ -500,29 +503,36 @@ def write_report(report: dict[str, Any], reports_dir: Path = REPORTS_DIR, suffix
 
 
 def rescore_record(record: dict[str, Any], today: date) -> dict[str, Any]:
-    """Run the checks again on a record's saved outputs (no API call). Statuses follow the new
-    checks where they can: a first answer that now passes is 'answered'."""
-    first = (record.get("outputs") or {}).get("first")
-    if first is None:
+    """Run the checks and the repair decision (generation.answer.settle) again on a record's
+    saved outputs, with no API call: the same outputs, judged by the current rules. The answer,
+    answerability, sources and citation flags follow the output that is kept."""
+    outputs = record.get("outputs") or {}
+    if outputs.get("first") is None:
         return record
     context = context_from_entries(record["context"])
     texts = [record["question"], record["query"]["query"]]
-    first_out = AnswerOutput.model_validate(first)
+    first_out = AnswerOutput.model_validate(outputs["first"])
     first_checks = check_answer(first_out, context, texts, today)
-    repair = record["outputs"].get("repair")
-    final_checks = first_checks
-    if repair and not first_checks.passed:
-        final_checks = check_answer(AnswerOutput.model_validate(repair), context, texts, today)
+    repair_out = repair_checks = None
+    if outputs.get("repair") is not None:
+        repair_out = AnswerOutput.model_validate(outputs["repair"])
+        repair_checks = check_answer(repair_out, context, texts, today)
+    status, output, checks, kept = settle(first_out, first_checks, repair_out, repair_checks)
     record = dict(record)
-    record["checks"] = {"first": first_checks.to_dict(), "final": final_checks.to_dict()}
-    if first_out.answerability == "none":
-        record["status"] = "refused_by_model"
-    elif first_checks.passed:
-        record["status"] = "answered"
-    elif repair:
-        record["status"] = "repaired" if final_checks.passed else "failed_checks"
-    else:
-        record["status"] = "failed_checks"
+    record["outputs"] = {**outputs, "kept": kept}
+    record["checks"] = {"first": first_checks.to_dict(), "final": checks.to_dict()}
+    if repair_checks is not None:
+        record["checks"]["repair"] = repair_checks.to_dict()
+    if first_checks.passed and repair_out is not None:
+        record["note"] = "the first answer passes the current checks; the saved repair is unused"
+    record["status"] = status
+    record["answer"] = output.answer
+    record["answerability"] = output.answerability
+    record["sources"] = [
+        {"n": s.n, "chunk_id": s.chunk_id, "document": s.document, "provision": s.provision}
+        for s in build_sources(output, context)
+    ]
+    record["citations"] = citation_flags(output, context)
     return record
 
 

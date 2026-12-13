@@ -246,3 +246,18 @@ def test_calibration_threshold_is_lowest_in_scope_minus_the_margin():
     assert result["out_of_scope"]["passed_ids"] == ["o2", "o3"]
     with pytest.raises(ValueError):
         calibrate([{"id": "o", "in_scope": False, "top1_cosine": 0.1}])
+
+
+def test_rescore_keeps_the_first_answer_when_the_saved_repair_is_broken(tmp_path):
+    rec = _saved_record("Hạn mức 100 triệu đồng mỗi tháng [1]. Hôm nay là 12/12/2026.")
+    rec["outputs"]["repair"] = {"answer": "Câu hỏi nói quy định này ", "citations": [],
+                                "answerability": "full"}  # fmt: skip
+    rec["status"], rec["answer"] = "repaired", "Câu hỏi nói quy định này "
+    path = tmp_path / "answers_20261212-230000.json"
+    report = {"timestamp": "2026-12-12T23:00:00+07:00", "questions": [rec]}
+    path.write_text(json.dumps(report, ensure_ascii=False), encoding="utf-8")
+    [out] = rescore(path)["questions"]
+    assert out["status"] == "failed_checks" and out["outputs"]["kept"] == "first"
+    assert out["answer"].startswith("Hạn mức 100 triệu đồng")
+    assert out["sources"][0]["provision"] == "Điều 26"
+    assert out["citations"][0]["found"] is True

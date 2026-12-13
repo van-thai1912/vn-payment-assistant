@@ -12,6 +12,8 @@ Rules (a failure is an Issue with a Vietnamese message that the repair prompt ca
 4. reference_mismatch: each article (and clause) a sentence names is held by one of the chunks the
    sentence cites: the chunk is that article (with that clause, or the whole article), or its text
    names it (an amending article, a note line). Appendices ("Phụ lục 02") likewise.
+5. answer_without_marker (added after the first full run): an answer labelled "full" or
+   "partial" cites at least one chunk, so a broken output with nothing to check cannot pass.
 
 Sentences are split at line breaks and at . ! ? … followed by a space; markers right after the
 punctuation stay with their sentence.
@@ -184,8 +186,14 @@ def _short(text: str, limit: int = 90) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
-def check_citations(answer: str, citations: Sequence[Any], context: Sequence[Any]) -> CheckReport:
-    """`citations`: objects or dicts with id and quote; `context`: chunks with n, text, meta."""
+def check_citations(
+    answer: str,
+    citations: Sequence[Any],
+    context: Sequence[Any],
+    answerability: str | None = None,
+) -> CheckReport:
+    """`citations`: objects or dicts with id and quote; `context`: chunks with n, text, meta;
+    `answerability`, when given, lets rule 5 catch an answer that cites nothing."""
     by_n = {chunk.n: chunk for chunk in context}
     count = len(context)
     issues: list[Issue] = []
@@ -203,6 +211,15 @@ def check_citations(answer: str, citations: Sequence[Any], context: Sequence[Any
     markers = parse_markers(answer)
     stats["markers"] = len(markers)
     stats["markers_in_range"] = sum(1 for n in markers if n in by_n)
+    if answerability in ("full", "partial") and not markers:
+        issues.append(
+            Issue(
+                "answer_without_marker",
+                f'Câu trả lời được đánh dấu answerability "{answerability}" nhưng không dẫn đoạn'
+                " nào [n].",
+                {"answerability": answerability},
+            )
+        )
     for n in sorted({n for n in markers if n not in by_n}):
         issues.append(
             Issue(

@@ -12,8 +12,9 @@ answer_question(question, mode=None) -> AnswerResult is the function the demo ca
    one repair call gets the same context plus the problems, and the checks run again.
 
 Statuses: answered; refused_by_gate; refused_by_model (answerability "none"); repaired (the checks
-failed, then passed after the repair); failed_checks (still failing after the repair: the answer is
-returned with its checks); error (the answer call failed). The source list under the answer is
+failed, then passed after the repair); failed_checks (still failing after the repair: the output
+with fewer problems is returned with its checks, the first answer on a tie); error (the answer call
+failed). The source list under the answer is
 built by code from chunk metadata, never by the model.
 
 Usage:
@@ -125,9 +126,35 @@ def check_answer(
     today: date,
 ) -> Checks:
     return Checks(
-        check_citations(output.answer, output.citations, context),
+        check_citations(output.answer, output.citations, context, output.answerability),
         check_numbers(output.answer, context, question_texts, today),
     )
+
+
+def settle(
+    first: AnswerOutput,
+    first_checks: Checks,
+    repair: AnswerOutput | None = None,
+    repair_checks: Checks | None = None,
+) -> tuple[str, AnswerOutput, Checks, str]:
+    """The status, the output to show, its checks, and which one was kept ("first"/"repair").
+
+    A refusal or a first answer that passes is kept as is. A repair that passes replaces the first
+    answer. When both fail, the one with fewer problems is kept and a tie keeps the first: a
+    repair can come back worse (a cut-off answer with nothing left to check)."""
+    if first.answerability == "none":
+        return "refused_by_model", first, first_checks, "first"
+    if first_checks.passed:
+        return "answered", first, first_checks, "first"
+    if repair is None or repair_checks is None:
+        return "failed_checks", first, first_checks, "first"
+    if repair.answerability == "none":
+        return "refused_by_model", repair, repair_checks, "repair"
+    if repair_checks.passed:
+        return "repaired", repair, repair_checks, "repair"
+    if len(repair_checks.problems()) < len(first_checks.problems()):
+        return "failed_checks", repair, repair_checks, "repair"
+    return "failed_checks", first, first_checks, "first"
 
 
 @dataclass
@@ -203,7 +230,8 @@ def build_sources(output: AnswerOutput, context: Sequence[ContextChunk]) -> list
     return sources
 
 
-def _citations(output: AnswerOutput, context: Sequence[ContextChunk]) -> list[dict[str, Any]]:
+def citation_flags(output: AnswerOutput, context: Sequence[ContextChunk]) -> list[dict[str, Any]]:
+    """Each citation with whether its quote is found in its chunk."""
     by_n = {chunk.n: chunk for chunk in context}
     return [
         {
@@ -398,47 +426,44 @@ class AnswerPipeline:
             result.outputs = {"first": None, "first_raw_text": first.raw_text}
             return self._finish(result, recorder, started)
 
-        output: AnswerOutput = first.parsed
+        first_out: AnswerOutput = first.parsed
         step = time.perf_counter()
-        checks = check_answer(output, context, question_texts, today)
+        first_checks = check_answer(first_out, context, question_texts, today)
         timings["checks"] = _ms(step)
-        result.outputs = {"first": output.model_dump(), "repair": None}
-        result.checks = {"first": checks.to_dict(), "final": checks.to_dict()}
-        status = "answered"
-        if output.answerability == "none":
-            status = "refused_by_model"
-        elif not checks.passed:
+        result.outputs = {"first": first_out.model_dump(), "repair": None}
+        repair_out: AnswerOutput | None = None
+        repair_checks: Checks | None = None
+        if first_out.answerability != "none" and not first_checks.passed:
             step = time.perf_counter()
             messages = repair_messages(
                 question,
                 query.query,
                 context,
                 today,
-                output.model_dump(),
-                checks.problems()[:MAX_PROBLEMS],
+                first_out.model_dump(),
+                first_checks.problems()[:MAX_PROBLEMS],
             )
             repair = self._call(messages, "repair", recorder)
             timings["repair"] = _ms(step)
             if isinstance(repair.parsed, AnswerOutput):
-                output = repair.parsed
+                repair_out = repair.parsed
                 step = time.perf_counter()
-                checks = check_answer(output, context, question_texts, today)
+                repair_checks = check_answer(repair_out, context, question_texts, today)
                 timings["checks"] += _ms(step)
-                result.outputs["repair"] = output.model_dump()
-                result.checks["final"] = checks.to_dict()
-                if output.answerability == "none":
-                    status = "refused_by_model"
-                else:
-                    status = "repaired" if checks.passed else "failed_checks"
+                result.outputs["repair"] = repair_out.model_dump()
             else:
-                status = "failed_checks"
                 result.error = f"repair failed: {repair.error}"
                 result.outputs["repair_raw_text"] = repair.raw_text
+        status, output, checks, kept = settle(first_out, first_checks, repair_out, repair_checks)
+        result.outputs["kept"] = kept
+        result.checks = {"first": first_checks.to_dict(), "final": checks.to_dict()}
+        if repair_checks is not None:
+            result.checks["repair"] = repair_checks.to_dict()
         result.status = status
         result.answer = output.answer
         result.answerability = output.answerability
         result.sources = build_sources(output, context)
-        result.citations = _citations(output, context)
+        result.citations = citation_flags(output, context)
         return self._finish(result, recorder, started)
 
     def _finish(

@@ -204,3 +204,12 @@ def test_chunk_holds_uses_metadata_and_text():
     whole = "41/2025 > Điều 11. Sửa đổi, bổ sung Điều 27\nTình trạng: x.\nĐiều 27 như sau."
     assert chunk_holds({"article": "11"}, whole, "27", "2")
     assert not chunk_holds({"article": "11"}, whole, "12", None)
+
+
+def test_an_answer_that_cites_nothing_fails_unless_it_is_a_refusal():
+    broken = check_citations("Câu hỏi nói quy định này", [], CONTEXT, answerability="full")
+    assert rules(broken) == ["answer_without_marker"]
+    assert check_citations("Câu hỏi nói quy định này", [], CONTEXT, answerability="partial").issues
+    refusal = "Các văn bản hiện có không quy định nội dung này."
+    assert check_citations(refusal, [], CONTEXT, answerability="none").passed
+    assert check_citations(refusal, [], CONTEXT).passed  # answerability unknown: no rule 5
