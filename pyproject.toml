@@ -22,6 +22,12 @@ dependencies = [
     "sentence-transformers>=6.3.0",
 ]
 
+[tool.uv]
+# traceloop-sdk 0.64.0 (chainlit -> literalai -> traceloop-sdk) imports LogExporter, which
+# opentelemetry-sdk 1.46 removed although traceloop-sdk allows it: without this, chainlit fails to
+# import.
+constraint-dependencies = ["opentelemetry-sdk<1.46"]
+
 [dependency-groups]
 dev = [
     "pytest>=9.2.0",
