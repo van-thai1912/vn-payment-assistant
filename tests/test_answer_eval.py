@@ -15,15 +15,18 @@ from eval.answer_eval import (
     estimate,
     expected_answerability,
     levenshtein,
+    main,
     norm_question,
     preflight_estimate,
     query_metrics,
     refusal_metrics,
     rescore,
     typed_sample,
+    write_report,
 )
 from eval.gate_calibration import calibrate
 from eval.retrieval import load_questions
+from generation.answer import CHECKS_VERSION
 
 
 def checks(passed=True, quotes=(1, 1), numbers=(2, 2)):
@@ -249,7 +252,7 @@ def test_calibration_threshold_is_lowest_in_scope_minus_the_margin():
 
 
 def test_rescore_keeps_the_first_answer_when_the_saved_repair_is_broken(tmp_path):
-    rec = _saved_record("Hạn mức 100 triệu đồng mỗi tháng [1]. Hôm nay là 12/12/2026.")
+    rec = _saved_record("Hạn mức 100 triệu đồng mỗi tháng [1]. Mức 100 triệu đồng tính theo tháng.")
     rec["outputs"]["repair"] = {"answer": "Câu hỏi nói quy định này ", "citations": [],
                                 "answerability": "full"}  # fmt: skip
     rec["status"], rec["answer"] = "repaired", "Câu hỏi nói quy định này "
@@ -274,3 +277,41 @@ def test_rescore_keeps_the_live_source_labels_when_the_answer_is_unchanged(tmp_p
     path.write_text(json.dumps(report, ensure_ascii=False), encoding="utf-8")
     [out] = rescore(path)["questions"]
     assert out["sources"] == live
+
+
+def test_rescore_applies_the_current_marker_rule(tmp_path):
+    # the first answer failed only on today's date under c1; the saved repair goes unused
+    rec = _saved_record("Hạn mức 100 triệu đồng mỗi tháng [1]. Hôm nay là 12/12/2026.",
+                        "Hạn mức 100 triệu đồng mỗi tháng [1].")  # fmt: skip
+    path = tmp_path / "answers_20261212-230000.json"
+    report = {"timestamp": "2026-12-12T23:00:00+07:00", "questions": [rec]}
+    path.write_text(json.dumps(report, ensure_ascii=False), encoding="utf-8")
+    out = rescore(path, metadata=[])
+    [q] = out["questions"]
+    assert out["checks_version"] == CHECKS_VERSION == "c2"
+    assert q["status"] == "answered" and q["outputs"]["kept"] == "first"
+    assert "saved repair is unused" in q["note"]
+    assert out["metrics"]["citations_first_pass"]["sentences_exempt"] == 1
+
+
+def test_a_rescore_gets_a_versioned_file_and_never_overwrites(tmp_path, capsys):
+    rec = _saved_record("Hạn mức 100 triệu đồng mỗi tháng [1].")
+    path = tmp_path / "answers_20261212-230000.json"
+    report = {"timestamp": "2026-12-12T23:00:00+07:00", "selection": "1", "questions": [rec]}
+    path.write_text(json.dumps(report, ensure_ascii=False), encoding="utf-8")
+    assert main(["--rescore", str(path), "--reports-dir", str(tmp_path)]) == 0
+    written = tmp_path / f"answers_20261212-230000_rescored-{CHECKS_VERSION}.json"
+    assert written.exists()
+    before = written.read_bytes()
+    assert main(["--rescore", str(path), "--reports-dir", str(tmp_path)]) == 4
+    assert written.read_bytes() == before and "not written" in capsys.readouterr().out
+    with pytest.raises(FileExistsError):
+        write_report(rescore(path, metadata=[]), tmp_path, suffix=f"_rescored-{CHECKS_VERSION}")
+
+
+def test_exempt_sentences_are_counted_only_where_the_checks_report_them():
+    old = [record("a", "lookup")]
+    assert citation_metrics(old, "first")["sentences_exempt"] is None
+    new = record("b", "lookup")
+    new["checks"]["first"]["citations"]["stats"]["sentences_exempt"] = 2
+    assert citation_metrics([new], "first")["sentences_exempt"] == 2

@@ -9,6 +9,10 @@ Usage:
     uv run python -m eval.answer_eval --rescore eval/reports/answers_<ts>.json
     uv run python -m eval.answer_eval --compare <report A> <report B>
 
+--rescore reruns the current checks (generation.answer.CHECKS_VERSION) on a report's saved outputs
+with no API call and writes answers_<ts>_rescored-<checks version>.json (--suffix to change it). It
+never overwrites a report: the RAGAS reports record the sha256 of the answers they scored.
+
 Every question goes through the answer step with the gate off (AnswerPipeline.answer(gate=False))
 and the gate's decision is recorded beside it, so both refusal levels are measured. Questions run
 4 at a time; the request limiter keeps at most 4 requests in flight (2 after repeated 429s).
@@ -51,6 +55,7 @@ from typing import Any
 from eval.metrics import gold_ranks, percentile
 from eval.retrieval import QUESTION_TYPES, TESTSET_PATH, dump_report, load_questions
 from generation.answer import (
+    CHECKS_VERSION,
     AnswerOutput,
     AnswerPipeline,
     AnswerResult,
@@ -64,6 +69,7 @@ from generation.answer import (
 from generation.llm import LIMITER, LLM_PACKAGES, model_info
 from generation.prompts import ANSWER_PROMPT_VERSION, QUERY_PROMPT_VERSION, prompt_hash
 from generation.settings import get_settings
+from ingestion.metadata import load_metadata
 from retrieval.runtime import PACKAGES, ROOT, device_report, git_info, now_vn, package_versions
 from retrieval.text_norm import normalize_index_text
 
@@ -266,6 +272,11 @@ def citation_metrics(records: Sequence[dict[str, Any]], which: str) -> dict[str,
         "of": totals["numbers"],
         "rate": _rate(totals["numbers_supported"], totals["numbers"]),
     }
+    # sentences the marker exemption let through (check rules c2); None for older checks
+    has_exempt = any(
+        "sentences_exempt" in r["checks"][which]["citations"]["stats"] for r in checked
+    )
+    out["sentences_exempt"] = totals["sentences_exempt"] if has_exempt else None
     out["pass_rate"] = {
         "citations": _rate(citations_passed, len(checked)),
         "numbers": _rate(numbers_passed, len(checked)),
@@ -456,6 +467,7 @@ def build_report(
     settings = get_settings()
     report: dict[str, Any] = {
         "experiment": "answers",
+        "checks_version": CHECKS_VERSION,
         "timestamp": started.isoformat(timespec="seconds"),
         "finished": now_vn().isoformat(timespec="seconds"),
         "git": git_info(),
@@ -492,9 +504,12 @@ def build_report(
 
 
 def write_report(report: dict[str, Any], reports_dir: Path = REPORTS_DIR, suffix: str = "") -> Path:
+    """eval/reports/answers_{timestamp}{suffix}.json; an existing file is never overwritten."""
     reports_dir.mkdir(parents=True, exist_ok=True)
     moment = report["timestamp"].replace("-", "").replace(":", "").replace("T", "-")[:15]
     path = reports_dir / f"answers_{moment}{suffix}.json"
+    if path.exists():
+        raise FileExistsError(f"{path} already exists; choose another --suffix")
     path.write_text(dump_report(report), encoding="utf-8", newline="\n")
     return path
 
@@ -502,14 +517,17 @@ def write_report(report: dict[str, Any], reports_dir: Path = REPORTS_DIR, suffix
 # --- rescore and compare ----------------------------------------------------------------------
 
 
-def rescore_record(record: dict[str, Any], today: date) -> dict[str, Any]:
+def rescore_record(
+    record: dict[str, Any], today: date, metadata: Sequence[dict[str, Any]] = ()
+) -> dict[str, Any]:
     """Run the checks and the repair decision (generation.answer.settle) again on a record's
     saved outputs, with no API call: the same outputs, judged by the current rules. The answer,
-    answerability, sources and citation flags follow the output that is kept."""
+    answerability, sources and citation flags follow the output that is kept. `metadata` fills
+    the document fields that older reports did not save, for the source labels."""
     outputs = record.get("outputs") or {}
     if outputs.get("first") is None:
         return record
-    context = context_from_entries(record["context"])
+    context = context_from_entries(record["context"], metadata)
     texts = [record["question"], record["query"]["query"]]
     first_out = AnswerOutput.model_validate(outputs["first"])
     first_checks = check_answer(first_out, context, texts, today)
@@ -538,11 +556,14 @@ def rescore_record(record: dict[str, Any], today: date) -> dict[str, Any]:
     return record
 
 
-def rescore(path: Path) -> dict[str, Any]:
-    """A saved report with every check run again (same day as the run, for "today")."""
+def rescore(path: Path, metadata: Sequence[dict[str, Any]] | None = None) -> dict[str, Any]:
+    """A saved report with every check run again (same day as the run, for "today"), under the
+    current check rules (CHECKS_VERSION). `metadata` defaults to data/metadata.yaml."""
     report = dict(json.loads(Path(path).read_text(encoding="utf-8")))
     today = date.fromisoformat(report["timestamp"][:10])
-    records = [rescore_record(r, today) for r in report["questions"]]
+    docs = load_metadata() if metadata is None else metadata
+    records = [rescore_record(r, today, docs) for r in report["questions"]]
+    report["checks_version"] = CHECKS_VERSION
     report["rescored_from"] = Path(path).name
     report["rescored_at"] = now_vn().isoformat(timespec="seconds")
     report["git"] = git_info()
@@ -607,7 +628,8 @@ def format_metrics(report: dict[str, Any]) -> str:
         parts = [
             f"quotes {_fmt_rate(c['quotes_found'])}",
             f"markers {_fmt_rate(c['markers_in_range'])}",
-            f"sentences {_fmt_rate(c['sentences_with_marker'])}",
+            f"sentences {_fmt_rate(c['sentences_with_marker'])}"
+            + (f" (+{c['sentences_exempt']} exempt)" if c.get("sentences_exempt") else ""),
             f"references {_fmt_rate(c['references_consistent'])}",
             f"numbers {_fmt_rate(c['numbers_supported'])}",
         ]
@@ -643,6 +665,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--device", default="auto")
     parser.add_argument("--reports-dir", type=Path, default=REPORTS_DIR)
     parser.add_argument("--rescore", type=Path, default=None, help="recheck a saved report")
+    parser.add_argument(
+        "--suffix",
+        default=None,
+        help=f"file suffix of a rescore (default _rescored-{CHECKS_VERSION})",
+    )
     parser.add_argument("--compare", type=Path, nargs=2, default=None, metavar="REPORT")
     args = parser.parse_args(argv)
 
@@ -652,7 +679,12 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.rescore:
         report = rescore(args.rescore)
-        path = write_report(report, args.reports_dir, suffix="_rescored")
+        suffix = args.suffix if args.suffix is not None else f"_rescored-{CHECKS_VERSION}"
+        try:
+            path = write_report(report, args.reports_dir, suffix=suffix)
+        except FileExistsError as exc:
+            print(f"not written: {exc}")
+            return 4
         print(format_metrics(report))
         print(f"\nreport: {path}")
         return 0
