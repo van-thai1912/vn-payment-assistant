@@ -26,6 +26,11 @@ Qdrant/Milvus, fine-tuning, vLLM. Do not add them early, not even as stubs.
   function, so that LLM_PROVIDER=openai_compat plus LLM_BASE_URL can point at vLLM later
 - Pass the API key explicitly from settings. Never read or export ANTHROPIC_API_KEY in shell
   config or scripts: Claude Code would then bill that key instead of my subscription
+- Claude Haiku 5.5 and Sonnet 5.5 return a 400 for any non-default temperature, top_p or top_k,
+  so the factory never sets them for Anthropic (temperature 0 only for openai_compat). Effort and
+  max_tokens are set per role (query, answer, judge, calibration); thinking stays adaptive
+- RAGAS 0.4: the ragas.metrics.collections metrics, with the judge from make_chat_model through
+  eval.ragas_eval.RagasChatLLM and bge-m3 through EmbedderRagasEmbedding
 - Embeddings: BAAI/bge-m3, also used as the RAGAS embedding model (no paid embedding API).
   Reranker: BAAI/bge-reranker-v2-m3. Must run on CPU; GPU optional
 - FAISS (faiss-cpu); BM25 (rank-bm25) on syllables plus syllable bigrams; pyvi word
@@ -87,6 +92,21 @@ Qdrant/Milvus, fine-tuning, vLLM. Do not add them early, not even as stubs.
   6. `<KAGGLE_RUN> wait` (results in runs/vn-payment-retrieval/<run>/)
   7. `uv run python -m eval.kaggle install runs/vn-payment-retrieval/<run>` (copies the indexes,
      cache and report into place and checks that they load here)
+- Answer one question: `uv run python -m generation.answer "câu hỏi"` (`--mode current|all`,
+  `--json`, `--no-gate`, `--rerank`, `--answer-effort low|medium|high`, `--device`)
+- LLM spend so far against the $14 budget: `uv run python -m generation.usage` (the ledger is
+  data/processed/usage.jsonl, git-ignored; the query cache is data/processed/query_cache.sqlite)
+- Gate calibration: `uv run python -m eval.gate_calibration` (dry run of 5 questions; `--full`
+  for all 50; eval/reports/gate_{ts}.json). The chosen value goes into
+  generation.answer.GATE_THRESHOLD
+- Answer eval: `uv run python -m eval.answer_eval` (dry run: the first lookup, temporal,
+  false_premise, partial and out_of_scope question; `--limit N`, `--full`, `--answer-effort`,
+  `--concurrency 4`, `--max-cost 1.0`; eval/reports/answers_{ts}.json). `--rescore <report>`
+  reruns the checks on saved outputs with no API call; `--compare <report A> <report B>`
+- RAGAS: `uv run python -m eval.ragas_eval eval/reports/answers_<ts>.json` (dry run of 5 in-scope
+  questions; `--limit N`, `--full`, `--max-cost 1.0`; eval/reports/ragas_{ts}.json)
+- README "Answer evaluation (test set v1)" section:
+  `uv run python -m eval.answer_summary <answers report> <ragas report> --readme`
 - Add new commands here when you create them.
 
 ## Planned layout (phase 1)
@@ -95,9 +115,11 @@ Qdrant/Milvus, fine-tuning, vLLM. Do not add them early, not even as stubs.
 data/        metadata.yaml, raw/ (original files, committed), processed/ (git-ignored)
 ingestion/   download.py, extract.py, legal_parser.py, chunking.py, build_index.py
 retrieval/   embedder.py, bm25.py, hybrid.py, reranker.py, stores/faiss_store.py
-generation/  llm.py (model factory), prompts.py, answer.py
-guardrails/  citation_check.py, number_check.py
-eval/        testset/, retrieval.py, ragas_eval.py, reports/
+generation/  settings.py, llm.py (model factory, structured calls, limiter), usage.py (prices,
+             ledger), query.py, prompts.py, answer.py, fakes.py (test model)
+guardrails/  references.py, citation_check.py, number_check.py
+eval/        testset/, retrieval.py, gate_calibration.py, answer_eval.py, ragas_eval.py,
+             answer_summary.py, reports/
 app/         ui.py
 tests/
 ```
