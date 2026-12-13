@@ -244,12 +244,16 @@ def full(report: dict[str, Any], chunks: dict[str, dict[str, Any]]) -> str:
     return "\n".join(out)
 
 
-def update_readme(section: str, path: Path = README_PATH) -> None:
+def update_readme(
+    section: str, path: Path = README_PATH, start: str = START, end: str = END
+) -> None:
+    """Replace the README block between the start and end markers, or add it before
+    "## Development" the first time."""
     text = path.read_text(encoding="utf-8")
-    block = f"{START}\n{section}\n{END}"
-    if START in text and END in text:
-        head, rest = text.split(START, 1)
-        tail = rest.split(END, 1)[1]
+    block = f"{start}\n{section}\n{end}"
+    if start in text and end in text:
+        head, rest = text.split(start, 1)
+        tail = rest.split(end, 1)[1]
         text = head + block + tail
     elif "\n## Development" in text:
         head, tail = text.split("\n## Development", 1)
