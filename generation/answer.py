@@ -180,7 +180,21 @@ class AnswerResult:
         return asdict(self)
 
 
-CONTEXT_META = ("slug", "doc_id", "kind", "article", "clause", "appendix", "part", "doc_status")
+CONTEXT_META = (
+    "slug",
+    "doc_id",
+    "doc_type",
+    "doc_title",
+    "consolidated",
+    "kind",
+    "article",
+    "clause",
+    "appendix",
+    "part",
+    "doc_status",
+    "effective_from",
+    "repealed",
+)
 
 
 def context_entry(chunk: ContextChunk) -> dict[str, Any]:

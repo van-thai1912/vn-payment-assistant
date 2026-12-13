@@ -261,3 +261,16 @@ def test_rescore_keeps_the_first_answer_when_the_saved_repair_is_broken(tmp_path
     assert out["answer"].startswith("Hạn mức 100 triệu đồng")
     assert out["sources"][0]["provision"] == "Điều 26"
     assert out["citations"][0]["found"] is True
+
+
+def test_rescore_keeps_the_live_source_labels_when_the_answer_is_unchanged(tmp_path):
+    rec = _saved_record("Hạn mức 100 triệu đồng mỗi tháng [1].")
+    rec["answer"] = rec["outputs"]["first"]["answer"]
+    live = [{"n": 1, "chunk_id": "x#d26", "document": "Thông tư 40/2024/TT-NHNN (văn bản hợp"
+             " nhất)", "provision": "Điều 26"}]  # fmt: skip
+    rec["sources"] = live
+    path = tmp_path / "answers_20261212-230000.json"
+    report = {"timestamp": "2026-12-12T23:00:00+07:00", "questions": [rec]}
+    path.write_text(json.dumps(report, ensure_ascii=False), encoding="utf-8")
+    [out] = rescore(path)["questions"]
+    assert out["sources"] == live

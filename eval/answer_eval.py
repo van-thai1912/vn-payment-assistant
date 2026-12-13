@@ -525,13 +525,15 @@ def rescore_record(record: dict[str, Any], today: date) -> dict[str, Any]:
         record["checks"]["repair"] = repair_checks.to_dict()
     if first_checks.passed and repair_out is not None:
         record["note"] = "the first answer passes the current checks; the saved repair is unused"
+    unchanged = output.answer == record.get("answer") and record.get("sources") is not None
     record["status"] = status
     record["answer"] = output.answer
     record["answerability"] = output.answerability
-    record["sources"] = [
-        {"n": s.n, "chunk_id": s.chunk_id, "document": s.document, "provision": s.provision}
-        for s in build_sources(output, context)
-    ]
+    if not unchanged:  # labels from the live run are kept when the shown answer is the same
+        record["sources"] = [
+            {"n": s.n, "chunk_id": s.chunk_id, "document": s.document, "provision": s.provision}
+            for s in build_sources(output, context)
+        ]
     record["citations"] = citation_flags(output, context)
     return record
 
