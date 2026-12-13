@@ -86,3 +86,34 @@ def test_fallbacks_are_not_cached(cache):
     assert rewrite_query(QUESTION, chat, cache=cache).source == "fallback"
     assert cache.count() == 0
     assert rewrite_query(QUESTION, chat, cache=cache).source == "llm"
+
+
+def test_a_read_only_cache_reads_but_never_writes(tmp_path):
+    path = tmp_path / "q.sqlite"
+    writer = QueryCache(path)
+    writer.put(QUESTION, "m", "q1", RESTORED, "current")
+    writer.close()
+    before = path.read_bytes()
+    cache = QueryCache(path, read_only=True)
+    assert cache.get(QUESTION, "m", "q1") == (RESTORED, "current")
+    cache.put("câu hỏi mới", "m", "q1", "câu hỏi mới", "current")
+    assert cache.get("câu hỏi mới", "m", "q1") is None and cache.count() == 1
+    cache.close()
+    assert path.read_bytes() == before
+
+
+def test_a_missing_read_only_cache_is_no_cache_and_creates_nothing(tmp_path):
+    cache = QueryCache(tmp_path / "none" / "q.sqlite", read_only=True)
+    assert cache.get(QUESTION, "m", "q1") is None and cache.count() == 0
+    cache.put(QUESTION, "m", "q1", RESTORED, "current")
+    cache.close()
+    assert not (tmp_path / "none").exists()
+
+
+def test_the_demo_pipeline_never_stores_question_text(tmp_path):
+    import inspect
+
+    from generation import answer
+
+    # the demo's pipeline asks for a read-only cache
+    assert "read_only_cache=True" in inspect.getsource(answer.default_pipeline)

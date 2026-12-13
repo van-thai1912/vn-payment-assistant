@@ -8,14 +8,20 @@ answer_question(question, mode=None) -> AnswerResult is the function the demo ca
    call. gate=False skips the refusal but still records the decision (the evaluation does this);
 4. the answer call (role "answer"): AnswerOutput {answer with [n] markers, citations {id, quote},
    answerability full/partial/none};
-5. the citation and number checks (guardrails). When they fail on an answer that is not a refusal,
-   one repair call gets the same context plus the problems, and the checks run again.
+5. the citation and number checks (guardrails, check rules CHECKS_VERSION). When they fail on an
+   answer that is not a refusal, one repair call gets the same context plus the problems, and the
+   checks run again.
 
 Statuses: answered; refused_by_gate; refused_by_model (answerability "none"); repaired (the checks
 failed, then passed after the repair); failed_checks (still failing after the repair: the output
 with fewer problems is returned with its checks, the first answer on a tie); error (the answer call
-failed). The source list under the answer is
-built by code from chunk metadata, never by the model.
+failed). The source list under the answer is built by code from chunk metadata, never by the model.
+
+Progress: answer(..., on_stage=callback) calls callback(stage, state, data) from the thread that
+runs the question, with state "start" or "end", for the stages query, retrieve, answer, check and
+repair (only when a repair runs). A gate refusal ends after retrieve, an answer-call error after
+answer. The demo turns these into steps; a callback that raises is logged and ignored. Only the
+query step's end event carries text from the question: the restored query, for display.
 
 Usage:
     uv run python -m generation.answer "câu hỏi" [--mode current|all] [--json] [--no-gate]
@@ -26,6 +32,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import sys
 import threading
 import time
@@ -75,6 +82,12 @@ STATUSES = (
     "failed_checks",
     "error",
 )
+STAGES = ("query", "retrieve", "answer", "check", "repair")
+SNIPPET_CHARS = 160
+
+# on_stage(stage, state, data): see the module docstring.
+StageCallback = Callable[[str, str, dict[str, Any]], None]
+log = logging.getLogger(__name__)
 
 
 class Citation(BaseModel):
@@ -250,6 +263,64 @@ def _ms(start: float) -> float:
     return round((time.perf_counter() - start) * 1000.0, 1)
 
 
+def snippet(text: str, limit: int = SNIPPET_CHARS) -> str:
+    """The start of a rendered chunk's body on one line, without the breadcrumb and the status
+    line, cut at a word boundary."""
+    lines = text.split("\n")
+    body = " ".join(line for line in lines[1:] if not line.startswith("Tình trạng:"))
+    body = " ".join(body.split())
+    if len(body) <= limit:
+        return body
+    return body[:limit].rsplit(" ", 1)[0] + "…"
+
+
+def stage_chunks(context: Sequence[ContextChunk]) -> list[dict[str, Any]]:
+    """The retrieved chunks for the retrieve stage's end event."""
+    return [
+        {
+            "n": c.n,
+            "chunk_id": c.chunk_id,
+            "document": document_label(c.meta),
+            "provision": provision_label(c.meta, c.text),
+            "status": c.status,
+            "snippet": snippet(c.text),
+        }
+        for c in context
+    ]
+
+
+def error_kind(error: str | None) -> str | None:
+    """A short kind for an error message: 'APIStatusError', 'parse error', ..."""
+    if not error:
+        return None
+    if error.startswith("parse error"):
+        return "parse error"
+    if error.startswith("no parsed output"):
+        return "no parsed output"
+    if error.startswith("repair failed: "):
+        return error_kind(error.removeprefix("repair failed: "))
+    return error.split(":", 1)[0].strip()[:60]
+
+
+def _emit(
+    on_stage: StageCallback | None, stage: str, state: str, data: dict[str, Any] | None = None
+) -> None:
+    if on_stage is None:
+        return
+    try:
+        on_stage(stage, state, data or {})
+    except Exception:  # a display problem must not lose the answer
+        log.warning("on_stage callback failed at %s %s", stage, state, exc_info=True)
+
+
+def _check_data(checks: Checks) -> dict[str, Any]:
+    return {
+        "passed": checks.passed,
+        "stats": {**checks.citations.stats, **checks.numbers.stats},
+        "problems": checks.problems(),
+    }
+
+
 def build_sources(output: AnswerOutput, context: Sequence[ContextChunk]) -> list[Source]:
     """The chunks the answer cites, in order of first citation, labelled from their metadata."""
     by_n = {chunk.n: chunk for chunk in context}
@@ -404,7 +475,13 @@ class AnswerPipeline:
             **self.call_options,
         )
 
-    def answer(self, question: str, mode: str | None = None, gate: bool = True) -> AnswerResult:
+    def answer(
+        self,
+        question: str,
+        mode: str | None = None,
+        gate: bool = True,
+        on_stage: StageCallback | None = None,
+    ) -> AnswerResult:
         if mode is not None and mode not in MODES:
             raise ValueError(f"mode must be one of {MODES}, not {mode!r}")
         started = time.perf_counter()
@@ -412,6 +489,7 @@ class AnswerPipeline:
         recorder = self.recorder.child()
         timings: dict[str, float] = {}
 
+        _emit(on_stage, "query", "start", {"mode": mode})
         step = time.perf_counter()
         query: QueryResult = rewrite_query(
             question,
@@ -424,7 +502,21 @@ class AnswerPipeline:
         )
         timings["query"] = _ms(step)
         used_mode = mode or query.mode
+        _emit(
+            on_stage,
+            "query",
+            "end",
+            {
+                "query": query.query,
+                "changed": query.query != query.question,
+                "mode": used_mode,
+                "mode_source": "setting" if mode else "query_step",
+                "source": query.source,
+                "ms": timings["query"],
+            },
+        )
 
+        _emit(on_stage, "retrieve", "start", {"mode": used_mode})
         step = time.perf_counter()
         chunks, retrieval = self.retrieve(query.query, used_mode)
         timings["retrieve"] = _ms(step)
@@ -452,6 +544,12 @@ class AnswerPipeline:
             retrieval=retrieval,
             timings_ms=timings,
         )
+        _emit(
+            on_stage,
+            "retrieve",
+            "end",
+            {"chunks": stage_chunks(context), "gate": gate_info, "ms": timings["retrieve"]},
+        )
         if gate and would_refuse:
             result.status = "refused_by_gate"
             result.answer = GATE_REFUSAL_TEXT
@@ -459,6 +557,7 @@ class AnswerPipeline:
             return self._finish(result, recorder, started)
 
         question_texts = [question, query.query]
+        _emit(on_stage, "answer", "start")
         step = time.perf_counter()
         messages = answer_messages(question, query.query, context, today)
         first = self._call(messages, "answer", recorder)
@@ -468,16 +567,42 @@ class AnswerPipeline:
             result.answer = ERROR_TEXT
             result.error = first.error
             result.outputs = {"first": None, "first_raw_text": first.raw_text}
+            _emit(
+                on_stage,
+                "answer",
+                "end",
+                {
+                    "ok": False,
+                    "answerability": None,
+                    "error": error_kind(first.error),
+                    "ms": timings["answer"],
+                },
+            )
             return self._finish(result, recorder, started)
 
         first_out: AnswerOutput = first.parsed
+        _emit(
+            on_stage,
+            "answer",
+            "end",
+            {
+                "ok": True,
+                "answerability": first_out.answerability,
+                "error": None,
+                "ms": timings["answer"],
+            },
+        )
+        _emit(on_stage, "check", "start")
         step = time.perf_counter()
         first_checks = check_answer(first_out, context, question_texts, today)
         timings["checks"] = _ms(step)
         result.outputs = {"first": first_out.model_dump(), "repair": None}
         repair_out: AnswerOutput | None = None
         repair_checks: Checks | None = None
-        if first_out.answerability != "none" and not first_checks.passed:
+        will_repair = first_out.answerability != "none" and not first_checks.passed
+        _emit(on_stage, "check", "end", {**_check_data(first_checks), "repair": will_repair})
+        if will_repair:
+            _emit(on_stage, "repair", "start", {"problems": first_checks.problems()[:MAX_PROBLEMS]})
             step = time.perf_counter()
             messages = repair_messages(
                 question,
@@ -499,6 +624,22 @@ class AnswerPipeline:
                 result.error = f"repair failed: {repair.error}"
                 result.outputs["repair_raw_text"] = repair.raw_text
         status, output, checks, kept = settle(first_out, first_checks, repair_out, repair_checks)
+        if will_repair:
+            repaired = _check_data(repair_checks) if repair_checks is not None else {}
+            _emit(
+                on_stage,
+                "repair",
+                "end",
+                {
+                    "ok": repair_out is not None,
+                    "passed": repaired.get("passed"),
+                    "problems": repaired.get("problems", []),
+                    "error": error_kind(result.error),
+                    "status": status,
+                    "kept": kept,
+                    "ms": timings.get("repair"),
+                },
+            )
         result.outputs["kept"] = kept
         result.checks = {"first": first_checks.to_dict(), "final": checks.to_dict()}
         if repair_checks is not None:
@@ -530,9 +671,11 @@ def load_pipeline(
     run: str = "answer",
     limiter: RequestLimiter | None = None,
     warm_up: bool = True,
+    read_only_cache: bool = False,
 ) -> AnswerPipeline:
     """Load the structured index, bge-m3 (and the reranker when asked) and the chat models.
-    With warm_up, the models are loaded and run once here, not on the first question."""
+    With warm_up, the models are loaded and run once here, not on the first question. With
+    read_only_cache, the query step uses the cache but stores no new question text."""
     from ingestion.metadata import load_metadata
     from retrieval.embedder import Embedder
     from retrieval.hybrid import RetrievalIndex
@@ -546,7 +689,7 @@ def load_pipeline(
         index,
         embedder,
         metadata=metadata,
-        query_cache=QueryCache(),
+        query_cache=QueryCache(read_only=read_only_cache),
         gate_threshold=gate_threshold,
         rerank=rerank,
         reranker=reranker,
@@ -564,10 +707,12 @@ _DEFAULT_LOCK = threading.Lock()
 
 
 def default_pipeline() -> AnswerPipeline:
+    """The demo's pipeline, loaded once: reranker off, the gate on, and a read-only query cache,
+    so no question text is written to disk."""
     global _DEFAULT
     with _DEFAULT_LOCK:
         if _DEFAULT is None:
-            _DEFAULT = load_pipeline(run="demo")
+            _DEFAULT = load_pipeline(run="demo", read_only_cache=True)
         return _DEFAULT
 
 

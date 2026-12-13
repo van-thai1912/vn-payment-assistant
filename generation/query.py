@@ -10,7 +10,8 @@ Today's date (Asia/Saigon) goes in the prompt. On any failure (an API error, a r
 error, an empty query, or one over 3× the question's length) the step falls back to the raw
 question and "current". Successful results are cached in sqlite (data/processed/query_cache.sqlite,
 git-ignored) by question text, model and prompt version, so reruns cost nothing for this step;
-the date is not part of the key.
+the date is not part of the key. The demo opens the cache read-only: it uses the cached results
+but stores no new question text.
 """
 
 from __future__ import annotations
@@ -69,12 +70,22 @@ def model_name(chat: Any) -> str:
 
 
 class QueryCache:
-    """Query-step results by (NFC question text, model, prompt version)."""
+    """Query-step results by (NFC question text, model, prompt version).
 
-    def __init__(self, path: Path = QUERY_CACHE_PATH) -> None:
+    read_only=True reads an existing cache and never writes to it: a missing file means no cache
+    (no file is created), and put() does nothing, so no question text is stored."""
+
+    def __init__(self, path: Path = QUERY_CACHE_PATH, read_only: bool = False) -> None:
         self.path = Path(path)
-        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.read_only = read_only
         self._lock = threading.Lock()
+        self._conn: sqlite3.Connection | None = None
+        if read_only:
+            if self.path.exists():
+                uri = f"{self.path.resolve().as_uri()}?mode=ro"
+                self._conn = sqlite3.connect(uri, uri=True, check_same_thread=False)
+            return
+        self.path.parent.mkdir(parents=True, exist_ok=True)
         self._conn = sqlite3.connect(str(self.path), check_same_thread=False)
         self._conn.execute(
             "CREATE TABLE IF NOT EXISTS query_cache ("
@@ -90,14 +101,23 @@ class QueryCache:
         return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
     def get(self, question: str, model: str, prompt_version: str) -> tuple[str, str] | None:
-        with self._lock:
-            row = self._conn.execute(
-                "SELECT query, mode FROM query_cache WHERE key = ?",
-                [self.key(question, model, prompt_version)],
-            ).fetchone()
+        if self._conn is None:
+            return None
+        try:
+            with self._lock:
+                row = self._conn.execute(
+                    "SELECT query, mode FROM query_cache WHERE key = ?",
+                    [self.key(question, model, prompt_version)],
+                ).fetchone()
+        except sqlite3.OperationalError:  # a read-only cache file without the table
+            if not self.read_only:
+                raise
+            return None
         return (row[0], row[1]) if row else None
 
     def put(self, question: str, model: str, prompt_version: str, query: str, mode: str) -> None:
+        if self.read_only or self._conn is None:
+            return
         with self._lock:
             self._conn.execute(
                 "INSERT OR REPLACE INTO query_cache VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -114,11 +134,14 @@ class QueryCache:
             self._conn.commit()
 
     def count(self) -> int:
+        if self._conn is None:
+            return 0
         with self._lock:
             return self._conn.execute("SELECT COUNT(*) FROM query_cache").fetchone()[0]
 
     def close(self) -> None:
-        self._conn.close()
+        if self._conn is not None:
+            self._conn.close()
 
 
 def check_rewrite(question: str, output: QueryOutput) -> str | None:

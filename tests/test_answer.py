@@ -244,3 +244,120 @@ def test_context_entries_get_missing_document_fields_from_metadata():
     assert chunk.meta["doc_status"] == "in_force"
     [bare] = context_from_entries(entries)
     assert document_label(bare.meta) == "Văn bản 40/2024/TT-NHNN"
+
+
+# --- progress events (on_stage) ---------------------------------------------------------------
+
+
+def run_with_events(pipeline, question=QUESTION, **kwargs):
+    events = []
+    result = pipeline.answer(
+        question, on_stage=lambda stage, state, data: events.append((stage, state, data)), **kwargs
+    )
+    return result, events
+
+
+def order(events):
+    return [(stage, state) for stage, state, _ in events]
+
+
+FIRST_STAGES = [("query", "start"), ("query", "end"), ("retrieve", "start"), ("retrieve", "end")]
+
+
+def test_on_stage_reports_every_stage_in_order(make_pipeline):
+    pipeline, _, _ = make_pipeline([answer_with()])
+    result, events = run_with_events(pipeline)
+    assert result.status == "answered"
+    assert order(events) == [
+        *FIRST_STAGES,
+        ("answer", "start"),
+        ("answer", "end"),
+        ("check", "start"),
+        ("check", "end"),
+    ]
+    data = {(stage, state): d for stage, state, d in events}
+    query = data["query", "end"]
+    assert query["mode"] == "current" and query["mode_source"] == "query_step"
+    assert query["changed"] is False and query["source"] == "llm"
+    chunks = data["retrieve", "end"]["chunks"]
+    assert [c["n"] for c in chunks] == [c["n"] for c in result.context]
+    d26 = next(c for c in chunks if c["chunk_id"] == f"{VBHN}#d26")
+    assert d26["provision"] == "Điều 26" and "40/2024/TT-NHNN" in d26["document"]
+    assert d26["snippet"].startswith("1. Tổng hạn mức") and "Tình trạng" not in d26["snippet"]
+    assert data["retrieve", "end"]["gate"]["would_refuse"] is False
+    assert data["answer", "end"] == {
+        "ok": True,
+        "answerability": "full",
+        "error": None,
+        "ms": result.timings_ms["answer"],
+    }
+    assert data["check", "end"]["passed"] is True and data["check", "end"]["repair"] is False
+    # only the query step's end event carries text from the question: the restored query
+    others = [d for stage, state, d in events if (stage, state) != ("query", "end")]
+    assert all(QUESTION not in str(d) for d in others)
+
+
+def test_on_stage_with_a_repair(make_pipeline):
+    pipeline, _, _ = make_pipeline([answer_with("200 triệu đồng"), answer_with()])
+    result, events = run_with_events(pipeline)
+    assert order(events)[-4:] == [
+        ("check", "start"),
+        ("check", "end"),
+        ("repair", "start"),
+        ("repair", "end"),
+    ]
+    check_end, repair_start, repair_end = (d for _, _, d in events[-3:])
+    assert check_end["repair"] is True and check_end["problems"]
+    assert repair_start["problems"] == check_end["problems"]
+    assert repair_end["passed"] is True and repair_end["problems"] == []
+    assert repair_end["status"] == result.status == "repaired" and repair_end["kept"] == "repair"
+
+
+def test_on_stage_stops_after_a_gate_refusal_or_an_answer_error(make_pipeline):
+    pipeline, _, _ = make_pipeline([answer_with()], gate_threshold=0.999)
+    result, events = run_with_events(pipeline)
+    assert result.status == "refused_by_gate" and order(events) == FIRST_STAGES
+    assert events[-1][2]["gate"]["would_refuse"] is True
+
+    pipeline, _, _ = make_pipeline([ValueError("400 invalid request")])
+    result, events = run_with_events(pipeline)
+    assert result.status == "error"
+    assert order(events) == [*FIRST_STAGES, ("answer", "start"), ("answer", "end")]
+    assert events[-1][2]["ok"] is False and events[-1][2]["error"] == "ValueError"
+
+
+def test_a_refusal_from_content_is_checked_without_a_repair(make_pipeline):
+    refusal = AnswerOutput(
+        answer="Các văn bản hiện có không quy định nội dung này.",
+        citations=[],
+        answerability="none",
+    )
+    pipeline, _, _ = make_pipeline([refusal])
+    result, events = run_with_events(pipeline)
+    assert result.status == "refused_by_model" and order(events)[-1] == ("check", "end")
+    assert events[-1][2]["repair"] is False
+
+
+def test_the_mode_setting_shows_as_the_source_of_the_mode(make_pipeline):
+    pipeline, _, _ = make_pipeline([answer_with()])
+    _, events = run_with_events(pipeline, mode="all")
+    assert events[0][2] == {"mode": "all"}
+    assert events[1][2]["mode"] == "all" and events[1][2]["mode_source"] == "setting"
+
+
+def test_a_failing_on_stage_callback_does_not_lose_the_answer(make_pipeline):
+    pipeline, _, _ = make_pipeline([answer_with()])
+
+    def broken(stage, state, data):
+        raise RuntimeError("display failed")
+
+    assert pipeline.answer(QUESTION, on_stage=broken).status == "answered"
+
+
+def test_error_kind_keeps_only_the_kind():
+    from generation.answer import error_kind
+
+    assert error_kind("APIStatusError: Error code: 400 - {'type': 'error'}") == "APIStatusError"
+    assert error_kind("parse error: ValidationError: 1 validation error") == "parse error"
+    assert error_kind("repair failed: RateLimitError: 429") == "RateLimitError"
+    assert error_kind(None) is None
