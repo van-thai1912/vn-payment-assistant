@@ -8,7 +8,11 @@ Rules (a failure is an Issue with a Vietnamese message that the repair prompt ca
    outer quotation marks and trailing punctuation of the quote are stripped.
 3. sentence_without_marker: a sentence with a digit, or naming a provision (Điều, khoản or điểm
    with an identifier; Thông tư or Nghị định with a number or a name; Luật with a name), carries a
-   marker.
+   marker. Exempt since check rules c2, when the caller passes `exempt`
+   (guardrails.number_check.question_numbers): a sentence that names no provision or document
+   (names_provision) and whose numbers all come from the question, its restored form or today's
+   date, such as "Hôm nay là 12/12/2026" or a statement that the documents do not cover "trẻ 16
+   tuổi". These are counted as sentences_exempt, not as sentences needing a marker.
 4. reference_mismatch: each article (and clause) a sentence names is held by one of the chunks the
    sentence cites: the chunk is that article (with that clause, or the whole article), or its text
    names it (an amending article, a note line). Appendices ("Phụ lục 02") likewise.
@@ -22,11 +26,11 @@ punctuation stay with their sentence.
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
-from guardrails.references import find_references
+from guardrails.references import find_references, reference_spans
 from retrieval.text_norm import normalize_index_text
 
 MARKER_RE = re.compile(r"\[(\d+(?:\s*[,;–-]\s*\d+)*)\]")
@@ -123,6 +127,13 @@ def needs_marker(plain: str) -> bool:
     return any(ref.pairs or ref.raw.lower().startswith("điểm") for ref in find_references(plain))
 
 
+def names_provision(plain: str) -> bool:
+    """Does the sentence name a legal provision or document: an article, clause, point or
+    appendix (even without its article), a chapter, section or group, a document number, or
+    Thông tư/Nghị định/Quyết định/Luật with a number or a name?"""
+    return bool(_PROVISION_RE.search(plain)) or bool(reference_spans(plain))
+
+
 def normalize_quote(text: str) -> str:
     text = text.strip().strip(_QUOTE_STRIP).strip().rstrip(".,;:").strip()
     return " ".join(normalize_index_text(text).split())
@@ -191,9 +202,11 @@ def check_citations(
     citations: Sequence[Any],
     context: Sequence[Any],
     answerability: str | None = None,
+    exempt: Callable[[str], bool] | None = None,
 ) -> CheckReport:
     """`citations`: objects or dicts with id and quote; `context`: chunks with n, text, meta;
-    `answerability`, when given, lets rule 5 catch an answer that cites nothing."""
+    `answerability`, when given, lets rule 5 catch an answer that cites nothing; `exempt`, when
+    given, is the marker exemption of rule 3 (a test on a sentence's plain text)."""
     by_n = {chunk.n: chunk for chunk in context}
     count = len(context)
     issues: list[Issue] = []
@@ -204,6 +217,7 @@ def check_citations(
         "quotes_found": 0,
         "sentences_needing_marker": 0,
         "sentences_with_marker": 0,
+        "sentences_exempt": 0,
         "references": 0,
         "references_consistent": 0,
     }
@@ -256,6 +270,14 @@ def check_citations(
     for sentence in split_sentences(answer):
         cited = [by_n[n] for n in dict.fromkeys(sentence.markers) if n in by_n]
         if needs_marker(sentence.plain):
+            if (
+                not sentence.markers
+                and exempt is not None
+                and not names_provision(sentence.plain)
+                and exempt(sentence.plain)
+            ):
+                stats["sentences_exempt"] += 1
+                continue  # no marker, so no cited chunk and no reference to check either
             stats["sentences_needing_marker"] += 1
             if sentence.markers:
                 stats["sentences_with_marker"] += 1

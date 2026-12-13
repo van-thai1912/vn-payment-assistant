@@ -5,7 +5,13 @@ from datetime import date
 
 import pytest
 
-from guardrails.number_check import Mention, check_numbers, extract_numbers, parse_number
+from guardrails.number_check import (
+    Mention,
+    check_numbers,
+    extract_numbers,
+    parse_number,
+    question_numbers,
+)
 
 
 @dataclass
@@ -162,3 +168,18 @@ def test_numbers_from_the_question_and_today_are_allowed():
     assert check("Thanh toán đơn hàng 3 triệu đồng [2].", ["tt don hang 3tr"]).passed
     today = date(2026, 12, 12)
     assert check("Hôm nay là 12/12/2026, quy định đã áp dụng [1].", today=today).passed
+
+
+def test_question_numbers_takes_numbers_from_the_question_and_only_todays_full_date():
+    today = date(2026, 12, 12)
+    exempt = question_numbers(["Con mình 16 tuổi.", "gửi tiết kiệm kỳ hạn 6 tháng"], today)
+    assert exempt("trẻ 16 tuổi")
+    assert exempt("kỳ hạn 6 tháng")
+    assert exempt("Hôm nay là 12/12/2026")
+    assert exempt("hôm nay, ngày 12 tháng 12 năm 2026")
+    assert not exempt("năm 2026")  # today's year alone
+    assert not exempt("từ tháng 12")  # today's month alone
+    assert not exempt("18 tuổi")
+    assert not exempt("16 tuổi và 100 triệu đồng")
+    assert not exempt("không có con số nào")
+    assert not question_numbers([], None)("16 tuổi")

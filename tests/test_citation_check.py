@@ -1,17 +1,20 @@
 """Citation check and the shared reference parser, with Vietnamese examples. No network."""
 
 from dataclasses import dataclass, field
+from datetime import date
 
 import pytest
 
 from guardrails.citation_check import (
     check_citations,
     chunk_holds,
+    names_provision,
     needs_marker,
     normalize_quote,
     parse_markers,
     split_sentences,
 )
+from guardrails.number_check import question_numbers
 from guardrails.references import find_references, mask_references
 
 
@@ -213,3 +216,61 @@ def test_an_answer_that_cites_nothing_fails_unless_it_is_a_refusal():
     refusal = "Các văn bản hiện có không quy định nội dung này."
     assert check_citations(refusal, [], CONTEXT, answerability="none").passed
     assert check_citations(refusal, [], CONTEXT).passed  # answerability unknown: no rule 5
+
+
+# --- marker exemption (check rules c2) --------------------------------------------------------
+
+TODAY = date(2026, 12, 12)
+
+
+def test_names_provision():
+    assert names_provision("Điều 8 không quy định việc này")
+    assert names_provision("Theo khoản 3, mức này không đổi")
+    assert names_provision("Phụ lục 01 không nêu loại giao dịch")
+    assert names_provision("Thông tư 40/2024/TT-NHNN không quy định")
+    assert names_provision("Văn bản 76/VBHN-NHNN không quy định")
+    assert names_provision("Luật Bảo vệ dữ liệu cá nhân áp dụng cho mọi tổ chức")
+    assert not names_provision("Hôm nay là 12/12/2026")
+    assert not names_provision("Các văn bản hiện có không quy định trẻ 16 tuổi")
+
+
+def test_a_sentence_whose_numbers_come_from_the_question_or_today_needs_no_marker():
+    exempt = question_numbers(["Con mình 16 tuổi, mở ví được không?"], TODAY)
+
+    def check(answer, rule=exempt):
+        return check_citations(answer, [], CONTEXT, exempt=rule)
+
+    report = check("Hôm nay là 12/12/2026, nên mốc này đã qua.")
+    assert report.passed
+    assert report.stats["sentences_exempt"] == 1 and report.stats["sentences_needing_marker"] == 0
+    assert check(
+        "Các văn bản hiện có không quy định trẻ 16 tuổi có được tự mở ví hay không."
+    ).passed
+    # the same sentences under check rules c1 (no exemption)
+    assert rules(check("Hôm nay là 12/12/2026.", rule=None)) == ["sentence_without_marker"]
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "Người chưa đủ 18 tuổi cần người đại diện.",  # a number the question does not have
+        "Quy định áp dụng từ năm 2026.",  # today's year alone is not today's date
+        "Trẻ 16 tuổi cần 100 triệu đồng.",  # one of two numbers is not from the question
+        "Điều 8 không nói về trẻ 16 tuổi.",  # names a provision
+        "Thông tư 40/2024/TT-NHNN không nói về trẻ 16 tuổi.",  # names a document
+        "40/2024/TT-NHNN không nói về trẻ 16 tuổi.",  # a document number
+        "Phụ lục 01 không nói về trẻ 16 tuổi.",  # an appendix
+        "Ứng dụng bản v2 không được hỗ trợ.",  # a digit but no number mention
+    ],
+)
+def test_sentences_that_still_need_a_marker(sentence):
+    exempt = question_numbers(["Con mình 16 tuổi, mở ví được không?"], TODAY)
+    report = check_citations(sentence, [], CONTEXT, exempt=exempt)
+    assert rules(report) == ["sentence_without_marker"]
+    assert report.stats["sentences_exempt"] == 0
+
+
+def test_an_abbreviated_amount_in_the_typed_question_counts():
+    exempt = question_numbers(["tt don hang 3tr bang tk ngan hang co bat buoc otp ko"], TODAY)
+    answer = "Văn bản hiện có không quy định đơn hàng 3 triệu đồng có bắt buộc OTP hay không."
+    assert check_citations(answer, [], CONTEXT, exempt=exempt).passed

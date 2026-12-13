@@ -178,7 +178,7 @@ def test_a_broken_repair_does_not_replace_the_first_answer(make_pipeline):
     def first(messages):
         n = n_of(messages, "Điều 26.")
         return AnswerOutput(
-            answer=f"Tối đa 100 triệu đồng mỗi tháng [{n}]. Hôm nay là 12/12/2026.",
+            answer=f"Tối đa 100 triệu đồng mỗi tháng [{n}]. Mức 100 triệu đồng tính theo tháng.",
             citations=[Citation(id=n, quote=D26_QUOTE)],
             answerability="full",
         )
@@ -212,3 +212,35 @@ def test_settle_keeps_the_output_with_fewer_problems():
     assert settle(a, checks(2), b, checks(1))[0::3] == ("failed_checks", "repair")
     assert settle(a, checks(1), b, checks(1))[0::3] == ("failed_checks", "first")
     assert settle(a, checks(1), none, checks(0))[0::3] == ("refused_by_model", "repair")
+
+
+def test_a_sentence_with_only_todays_date_needs_no_marker_and_no_repair(make_pipeline):
+    def first(messages):
+        n = n_of(messages, "Điều 26.")
+        return AnswerOutput(
+            answer=f"Tối đa 100 triệu đồng mỗi tháng [{n}]. Hôm nay là 12/12/2026.",
+            citations=[Citation(id=n, quote=D26_QUOTE)],
+            answerability="full",
+        )
+
+    pipeline, _, answer_chat = make_pipeline([first])
+    result = pipeline.answer(QUESTION)
+    assert result.status == "answered" and len(answer_chat.calls) == 1
+    assert result.checks["first"]["citations"]["stats"]["sentences_exempt"] == 1
+
+
+def test_context_entries_get_missing_document_fields_from_metadata():
+    from generation.answer import context_from_entries
+    from generation.prompts import document_label
+
+    entries = [
+        {"n": 1, "chunk_id": f"{VBHN}#d26", "slug": VBHN, "doc_id": "40/2024/TT-NHNN",
+         "kind": "article", "article": "26", "text": "x > Điều 26. Hạn mức"}
+    ]  # fmt: skip
+    docs = [{"slug": VBHN, "doc_type": "thong_tu", "title": "Thông tư", "consolidated": True,
+             "status": "in_force"}]  # fmt: skip
+    [chunk] = context_from_entries(entries, docs)
+    assert document_label(chunk.meta) == "Thông tư 40/2024/TT-NHNN (văn bản hợp nhất)"
+    assert chunk.meta["doc_status"] == "in_force"
+    [bare] = context_from_entries(entries)
+    assert document_label(bare.meta) == "Văn bản 40/2024/TT-NHNN"

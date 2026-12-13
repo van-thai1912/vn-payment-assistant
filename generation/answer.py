@@ -50,10 +50,14 @@ from generation.prompts import (
 from generation.query import QueryCache, QueryResult, rewrite_query
 from generation.usage import UsageRecorder, run_id
 from guardrails.citation_check import CheckReport, check_citations, parse_markers, quote_found
-from guardrails.number_check import check_numbers
+from guardrails.number_check import check_numbers, question_numbers
 from retrieval.hybrid import MODES, HybridRetriever
 from retrieval.runtime import now_vn
 
+# The check rules: c1 (Task 5) = citation rules 1-5 and the number check; c2 (Task 6) = c1 with
+# the marker exemption: a sentence that names no provision and whose numbers all come from the
+# question, the restored query or today's date needs no [n].
+CHECKS_VERSION = "c2"
 TOP_K = 8
 RERANK_TOP = 10
 RERANK_MAX_LENGTH = 512
@@ -126,7 +130,13 @@ def check_answer(
     today: date,
 ) -> Checks:
     return Checks(
-        check_citations(output.answer, output.citations, context, output.answerability),
+        check_citations(
+            output.answer,
+            output.citations,
+            context,
+            output.answerability,
+            exempt=question_numbers(question_texts, today),
+        ),
         check_numbers(output.answer, context, question_texts, today),
     )
 
@@ -207,11 +217,30 @@ def context_entry(chunk: ContextChunk) -> dict[str, Any]:
     return entry
 
 
-def context_from_entries(entries: Sequence[dict[str, Any]]) -> list[ContextChunk]:
-    """ContextChunk objects back from report entries (for rescoring saved answers)."""
+# Document fields of a chunk's metadata and the data/metadata.yaml keys they come from.
+DOC_FIELDS = {
+    "doc_type": "doc_type",
+    "doc_title": "title",
+    "consolidated": "consolidated",
+    "doc_status": "status",
+}
+
+
+def context_from_entries(
+    entries: Sequence[dict[str, Any]], metadata: Sequence[dict[str, Any]] | None = None
+) -> list[ContextChunk]:
+    """ContextChunk objects back from report entries (for rescoring saved answers). Reports
+    written before the entries carried the document fields get them from `metadata` by slug, so
+    source labels read "Thông tư 40/2024/TT-NHNN (văn bản hợp nhất)" again."""
+    by_slug = {d["slug"]: d for d in metadata or [] if d.get("slug")}
     chunks = []
     for e in entries:
         meta = {key: e.get(key) for key in CONTEXT_META}
+        doc = by_slug.get(meta.get("slug") or "")
+        if doc is not None:
+            for key, source in DOC_FIELDS.items():
+                if meta.get(key) is None and doc.get(source) is not None:
+                    meta[key] = bool(doc[source]) if key == "consolidated" else doc[source]
         meta["chunk_id"] = e["chunk_id"]
         chunks.append(ContextChunk(e["n"], e["chunk_id"], meta, e["text"], e.get("status", "")))
     return chunks
@@ -324,6 +353,7 @@ class AnswerPipeline:
             "gate_threshold": self.gate_threshold,
             "answer_effort": self.answer_effort,
             "max_problems_in_repair": MAX_PROBLEMS,
+            "checks_version": CHECKS_VERSION,
         }
 
     # --- steps --------------------------------------------------------------------------------

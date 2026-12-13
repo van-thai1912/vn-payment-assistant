@@ -25,12 +25,15 @@ restored form), or is today's date. A coarser date is supported by a finer one (
 "01/07/2026"), never the reverse. A bare number is supported when the same number appears anywhere
 in those texts. When a sentence has no marker, all chunks cited in the answer are used (the
 citation check reports the missing marker).
+
+question_numbers() gives the citation check its marker exemption (check rules c2): a sentence
+whose numbers all come from the question, its restored form, or are today's full date.
 """
 
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date
 from typing import Any
@@ -212,6 +215,38 @@ def supported(mention: Mention, sources: Sequence[Mention], numbers: set[float])
     return False
 
 
+def _question_sources(
+    question_texts: Sequence[str], today: date | None = None
+) -> tuple[list[Mention], set[float]]:
+    """The number mentions and bare numbers of the question texts, plus today's date if given."""
+    mentions: list[Mention] = [m for q in question_texts for m in extract_numbers(q)]
+    numbers: set[float] = set().union(*(numbers_in(q) for q in question_texts))
+    if today is not None:
+        mentions.append(Mention("date", (today.year, today.month, today.day), raw="today"))
+        numbers |= {float(today.year), float(today.month), float(today.day)}
+    return mentions, numbers
+
+
+def question_numbers(
+    question_texts: Sequence[str] = (), today: date | None = None
+) -> Callable[[str], bool]:
+    """A test for the marker exemption of the citation check: does a sentence have numbers, each
+    found in the question or its restored form (the same extraction and matching as
+    check_numbers), or equal to today's full date? Today's year or month alone does not count, so
+    "áp dụng từ năm 2026" still needs a marker; a sentence with no number mention is not exempt."""
+    mentions, numbers = _question_sources(question_texts)
+    today_value = (today.year, today.month, today.day) if today is not None else None
+
+    def from_question(text: str) -> bool:
+        found = extract_numbers(text)
+        return bool(found) and all(
+            (m.kind == "date" and m.value == today_value) or supported(m, mentions, numbers)
+            for m in found
+        )
+
+    return from_question
+
+
 def check_numbers(
     answer: str,
     context: Sequence[Any],
@@ -222,11 +257,7 @@ def check_numbers(
     by_n = {chunk.n: chunk for chunk in context}
     chunk_mentions = {n: extract_numbers(chunk.text) for n, chunk in by_n.items()}
     chunk_numbers = {n: numbers_in(chunk.text) for n, chunk in by_n.items()}
-    extra_mentions: list[Mention] = [m for q in question_texts for m in extract_numbers(q)]
-    extra_numbers: set[float] = set().union(*(numbers_in(q) for q in question_texts))
-    if today is not None:
-        extra_mentions.append(Mention("date", (today.year, today.month, today.day), raw="today"))
-        extra_numbers |= {float(today.year), float(today.month), float(today.day)}
+    extra_mentions, extra_numbers = _question_sources(question_texts, today)
     all_cited = [n for n in dict.fromkeys(parse_markers(answer)) if n in by_n]
 
     issues: list[Issue] = []
