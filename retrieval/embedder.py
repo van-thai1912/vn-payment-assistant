@@ -118,6 +118,7 @@ class Embedder:
         self.batch_size = batch_size or (32 if self.device == "cuda" else 8)
         self.cache = cache
         self._model = model
+        self._tokenizer: Any = None
         self.load_seconds: float | None = None
         self.stats = {"cache_hits": 0, "encoded": 0, "encode_seconds": 0.0}
 
@@ -147,6 +148,20 @@ class Embedder:
     def revision(self) -> str | None:
         """The Hugging Face commit of the model in the local cache, when known."""
         return hf_revision(self.model_name)
+
+    def tokenizer(self) -> Any:
+        """The model's tokenizer: the loaded model's, or the tokenizer alone (no weights) from the
+        local Hugging Face cache, without going to the network."""
+        loaded = getattr(self._model, "tokenizer", None) if self._model is not None else None
+        if loaded is not None:
+            return loaded
+        if self._tokenizer is None:
+            from transformers import AutoTokenizer
+
+            self._tokenizer = AutoTokenizer.from_pretrained(
+                self.model_name, revision=self.revision(), local_files_only=True
+            )
+        return self._tokenizer
 
     def dimension(self) -> int:
         model = self.load()

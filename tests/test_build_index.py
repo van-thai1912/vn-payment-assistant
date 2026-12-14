@@ -1,9 +1,18 @@
 import json
+import re
 
 import numpy as np
+import pytest
 from conftest import CHUNKS, METADATA, write_jsonl
 
-from ingestion.build_index import build_index, chunk_nodes, file_sha256
+from ingestion.build_index import (
+    appendix_token_report,
+    build_index,
+    chunk_nodes,
+    file_sha256,
+    token_cut,
+)
+from ingestion.metadata import ROOT
 from retrieval.embedder import Embedder, EmbeddingCache
 from retrieval.fakes import FakeSentenceModel
 from retrieval.hybrid import RetrievalIndex
@@ -67,3 +76,61 @@ def test_a_rebuild_with_a_warm_cache_never_loads_the_model(tmp_path):
     assert RetrievalIndex.load("s", tmp_path, METADATA).size == len(CHUNKS)
     assert not (tmp_path / ".tmp-s").exists()
     cache.close()
+
+
+# --- the appendix token check -----------------------------------------------------------------
+
+
+class WordTokenizer:
+    """One token per word, plus a start and an end token, with character offsets."""
+
+    def __call__(self, text, add_special_tokens=True, return_offsets_mapping=True):
+        offsets = [(m.start(), m.end()) for m in re.finditer(r"\S+", text)]
+        spans = [(0, 0), *offsets, (0, 0)]
+        return {"input_ids": list(range(len(spans))), "offset_mapping": spans}
+
+
+APPENDIX = {
+    "chunk_id": "s#pl01-nhom-i-3",
+    "kind": "appendix",
+    "text": "crumb\nrow one two\nGhi chú: dated\nGhi chú:\nG: a b c d",
+    "legend_line": 3,
+}
+
+
+def test_token_cut_finds_the_line_where_the_vector_stops():
+    tokenizer = WordTokenizer()
+    fits = token_cut(APPENDIX, tokenizer, limit=20)
+    assert fits["fits"] is True and fits["tokens"] == 16 and "cut_line" not in fits
+    cut = token_cut(APPENDIX, tokenizer, limit=12)  # 10 of the 14 words, up to "G:"
+    assert (cut["fits"], cut["cut_line"], cut["cut_in_legend"]) == (False, 4, True)
+    assert APPENDIX["text"][cut["chars_embedded"] :] == "a b c d"
+    early = token_cut(APPENDIX, tokenizer, limit=7)  # cut inside the dated note line
+    assert (early["cut_line"], early["cut_in_legend"]) == (2, False)
+
+
+def test_appendix_token_report(monkeypatch):
+    embedder = Embedder(model_name="fake", model=FakeSentenceModel())
+    assert appendix_token_report(CHUNKS, embedder) == {"limit": 1024, "chunks": []}
+    monkeypatch.setattr(embedder, "tokenizer", lambda: WordTokenizer())
+    embedder.max_seq_length = 11
+    report = appendix_token_report([APPENDIX], embedder)
+    assert report["over_limit"] == ["s#pl01-nhom-i-3"] and report["cut_outside_legend"] == []
+    assert report["longest"] == {"chunk_id": "s#pl01-nhom-i-3", "tokens": 16}
+
+    def missing():
+        raise OSError("not in the local cache")
+
+    monkeypatch.setattr(embedder, "tokenizer", missing)
+    assert "OSError" in appendix_token_report([APPENDIX], embedder)["skipped"]
+
+
+def test_real_index_cuts_appendix_chunks_only_inside_their_legend():
+    path = ROOT / "data" / "index" / "structured" / "manifest.json"
+    if not path.exists():
+        pytest.skip("the structured index is not built")
+    tokens = json.loads(path.read_text(encoding="utf-8")).get("appendix_tokens")
+    if not tokens or tokens.get("skipped") or not tokens.get("chunks"):
+        pytest.skip("the index has no appendix token check")
+    assert tokens["cut_outside_legend"] == []
+    assert all(r["fits"] or r["cut_in_legend"] for r in tokens["chunks"])

@@ -13,6 +13,10 @@ VectorStoreIndex on a FAISS inner-product index of normalized bge-m3 vectors.
   bigrams) and noaccent (the same without diacritics).
 - manifest.json records the models, the chunk file checksum, counts, timings, the device, memory
   and library versions.
+- appendix_tokens in the manifest: each appendix chunk's bge-m3 token count against the
+  embedder's limit (max_seq_length, 1,024). For a chunk over the limit it gives where the cut
+  falls, and whether that is inside the chunk's legend (an appendix chunk ends with its legend,
+  so only legend text should fall outside the vector).
 
 The index is written to a temporary folder first and replaces data/index/{name}/ at the end.
 """
@@ -59,6 +63,61 @@ def file_sha256(path: Path) -> str:
 def display_path(path: Path) -> str:
     path = Path(path).resolve()
     return path.relative_to(ROOT).as_posix() if path.is_relative_to(ROOT) else path.as_posix()
+
+
+def token_cut(chunk: dict[str, Any], tokenizer: Any, limit: int) -> dict[str, Any]:
+    """A chunk's token count (special tokens included) against the embedding limit and, when it
+    does not fit, where the cut falls: the first character left out of the vector, its line, and
+    whether that line is in the legend (at or after the chunk's legend_line)."""
+    text = chunk["text"]
+    encoded = tokenizer(text, add_special_tokens=True, return_offsets_mapping=True)
+    tokens = len(encoded["input_ids"])
+    row: dict[str, Any] = {
+        "chunk_id": chunk["chunk_id"],
+        "tokens": tokens,
+        "fits": tokens <= limit,
+        "legend_line": chunk.get("legend_line"),
+        "chars": len(text),
+    }
+    if tokens <= limit:
+        return row
+    content = [span for span in encoded["offset_mapping"] if span[1] > span[0]]
+    kept = limit - (tokens - len(content))  # special tokens keep their places
+    first_out = content[kept][0]
+    line = text.count("\n", 0, first_out)
+    legend = chunk.get("legend_line")
+    row.update(
+        chars_embedded=first_out,
+        cut_line=line,
+        cut_line_start=text.split("\n")[line][:60],
+        cut_in_legend=legend is not None and line >= legend,
+    )
+    return row
+
+
+def appendix_token_report(chunks: list[dict[str, Any]], embedder: Embedder) -> dict[str, Any]:
+    """Every appendix chunk's bge-m3 token count, and where the cut falls for those over the
+    embedder's limit (max_seq_length). Without a local tokenizer the check is recorded as
+    skipped."""
+    report: dict[str, Any] = {"limit": embedder.max_seq_length}
+    items = [c for c in chunks if c.get("kind") == "appendix"]
+    if not items:
+        return {**report, "chunks": []}
+    try:
+        tokenizer = embedder.tokenizer()
+    except Exception as exc:  # no tokenizer files in the local cache
+        return {**report, "skipped": f"{type(exc).__name__}: {exc}"[:300]}
+    rows = [token_cut(c, tokenizer, embedder.max_seq_length) for c in items]
+    longest = max(rows, key=lambda r: r["tokens"])
+    return {
+        **report,
+        "chunks": rows,
+        "longest": {"chunk_id": longest["chunk_id"], "tokens": longest["tokens"]},
+        "over_limit": [r["chunk_id"] for r in rows if not r["fits"]],
+        "cut_outside_legend": [
+            r["chunk_id"] for r in rows if not r["fits"] and not r["cut_in_legend"]
+        ],
+    }
 
 
 def chunk_nodes(chunks: list[dict[str, Any]]) -> list[TextNode]:
@@ -136,6 +195,14 @@ def build_index(
         }
         log(f"[{name}] BM25 {tokenizer}: {bm25_info[tokenizer]}")
 
+    tokens = appendix_token_report(chunks, embedder)
+    for row in tokens.get("chunks", []):
+        part = "legend" if row.get("cut_in_legend") else "NOT legend"
+        where = "fits" if row["fits"] else f"cut in line {row['cut_line']} ({part})"
+        log(f"[{name}] {row['chunk_id']}: {row['tokens']} tokens, {where}")
+    if tokens.get("skipped"):
+        log(f"[{name}] appendix token check skipped: {tokens['skipped']}")
+
     slugs = Counter(c["slug"] for c in chunks)
     manifest: dict[str, Any] = {
         "name": name,
@@ -176,6 +243,7 @@ def build_index(
             "params": {"k1": 1.5, "b": 0.75, "epsilon": 0.25},
             "tokenizers": bm25_info,
         },
+        "appendix_tokens": tokens,
         "superseded_slugs_at_build": (
             sorted(superseded_slugs(metadata, slugs)) if metadata is not None else None
         ),
