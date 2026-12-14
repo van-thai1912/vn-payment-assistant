@@ -2,6 +2,7 @@ import json
 
 import pytest
 
+from generation.prompts import provision_label
 from ingestion.chunking import (
     ARTICLE_MAX,
     CHUNKS_PATH,
@@ -498,12 +499,19 @@ def test_quoted_application_dates_go_into_the_note_and_effective_from():
     assert "application_dates" not in chunks["t#d1"]  # other records keep their fields
 
 
+PL01_ROWS = ("i-1", "i-2", "i-3", "i-4", "ii-1", "ii-2", "ii-3")
 TT77_DATED = [
     "50-2024-tt-nhnn-vbhn#d3-k3",
-    *(f"50-2024-tt-nhnn-vbhn#pl01-p{k}" for k in range(1, 8)),
-    *(f"50-2024-tt-nhnn-vbhn#pl02-p{k}" for k in range(1, 4)),
-    "50-2024-tt-nhnn-vbhn#pl04-p1",
+    *(f"50-2024-tt-nhnn-vbhn#pl01-nhom-{k}" for k in PL01_ROWS),
+    *(f"50-2024-tt-nhnn-vbhn#pl02-loai-{t}" for t in "abcd"),
+    *(f"50-2024-tt-nhnn-vbhn#pl04-loai-{t}" for t in "efg"),
 ]
+
+
+def dated_line(chunk):
+    """The chunk's last note line: the last line, or the line before its legend."""
+    lines = chunk["text"].split("\n")
+    return lines[chunk["legend_line"] - 1] if chunk.get("legend_line") else lines[-1]
 
 
 def test_real_chunks_date_the_tt77_article_3_and_10_changes():
@@ -515,7 +523,7 @@ def test_real_chunks_date_the_tt77_article_3_and_10_changes():
     assert sorted(c["chunk_id"] for c in dated) == sorted(TT77_DATED)
     for chunk in dated:
         assert chunk["effective_from"] == "2026-07-01", chunk["chunk_id"]
-        assert "áp dụng từ 01/07/2026 đối với" in chunk["text"].split("\n")[-1]
+        assert "áp dụng từ 01/07/2026 đối với" in dated_line(chunk)
 
 
 def test_real_chunks_mark_only_41_2025_articles_16_to_18_as_repealed():
@@ -566,3 +574,92 @@ def test_check_chunks_flags_leftovers_empty_long_and_duplicate_chunks():
     assert checks["empty"] == ["a#pl01-p1"]
     assert [x["chunk_id"] for x in checks["over_max"]] == ["a#d4"]
     assert checks["duplicate_ids"] == ["a#d4"]
+
+
+# --- appendix tables: one chunk per row -------------------------------------------------------
+
+TABLE_PAGE = page(
+    2,
+    "PHỤ LỤC 01[^9]\nPHÂN LOẠI GIAO DỊCH THANH TOÁN TRỰC TUYẾN",
+    "(Ban hành kèm theo Thông tư số 77/2025/TT-NHNN)",
+    "<<<TABLE>>>\n"
+    "STT | Loại hình giao dịch | Giao dịch loại A | Giao dịch loại B\n"
+    "I | Khách hàng cá nhân |  | \n"
+    "1 | Nhóm I.1: Chuyển tiền của một khách hàng. | Tất cả các giao dịch. | \n"
+    "2 | Nhóm I.2: Thanh toán hàng hóa. | G + T ≤ 5 triệu VND. | G + T > 5 triệu VND.\n"
+    "<<<END TABLE>>>",
+    "Ghi chú:\nG: Giá trị của giao dịch.\nT: Tổng giá trị giao dịch trong ngày.\n(1) Một ghi chú.",
+    footnotes=[
+        "[^9] Phụ lục này được thay thế theo quy định tại Điều 10 của Thông tư số 77/2025/TT-NHNN."
+    ],
+)
+TABLE_NOTE = "Ghi chú: Phụ lục 01 được thay thế theo Điều 10 Thông tư 77/2025/TT-NHNN."
+CRUMB = f"{LABEL} > Phụ lục 01. PHÂN LOẠI GIAO DỊCH THANH TOÁN TRỰC TUYẾN > I. Khách hàng cá nhân"
+
+
+def test_a_table_appendix_gets_one_chunk_per_row_with_the_legend_last():
+    chunks = chunks_for(
+        page(1, "Điều 1. Phạm vi", "Thông tư này có hiệu lực./.", "KT. THỐNG ĐỐC"), TABLE_PAGE
+    )
+    appendix = {i: c for i, c in chunks.items() if c["kind"] == "appendix"}
+    assert list(appendix) == ["t#pl01-nhom-i-1", "t#pl01-nhom-i-2"]
+    first, second = appendix.values()
+    assert first["text"].split("\n") == [
+        f"{CRUMB} > Nhóm I.1",
+        "Nhóm I.1 – Loại hình giao dịch: Chuyển tiền của một khách hàng.",
+        "Nhóm I.1 – Giao dịch loại A: Tất cả các giao dịch.",
+        "Nhóm I.1 – Giao dịch loại B: (để trống)",
+        "(Ban hành kèm theo Thông tư số 77/2025/TT-NHNN)",
+        TABLE_NOTE,
+    ]
+    assert first["legend_line"] is None  # its cells use no symbol: no legend
+    assert second["text"].split("\n") == [
+        f"{CRUMB} > Nhóm I.2",
+        "Nhóm I.2 – Loại hình giao dịch: Thanh toán hàng hóa.",
+        "Nhóm I.2 – Giao dịch loại A: G + T ≤ 5 triệu VND.",
+        "Nhóm I.2 – Giao dịch loại B: G + T > 5 triệu VND.",
+        "(Ban hành kèm theo Thông tư số 77/2025/TT-NHNN)",
+        TABLE_NOTE,
+        "Ghi chú:",
+        "G: Giá trị của giao dịch.",
+        "T: Tổng giá trị giao dịch trong ngày.",
+    ]  # the note (1) is not used by this row
+    assert second["legend_line"] == 6
+    assert {k: second[k] for k in ("appendix", "appendix_row", "appendix_row_name")} == {
+        "appendix": "01",
+        "appendix_row": "I.2",
+        "appendix_row_name": "Nhóm I.2",
+    }
+    assert second["appendix_section"] == "Khách hàng cá nhân" and second["part"] is None
+    assert (second["page_start"], second["page_end"]) == (2, 2)
+    assert second["char_count"] == len(second["text"])
+    assert provision_label(second) == "Phụ lục 01, nhóm I.2"
+    article = chunks["t#d1"]
+    assert article["legend_line"] is None and article["appendix_row"] is None
+
+
+def test_real_appendix_chunks_are_one_per_row_with_dates_before_the_legend():
+    if not CHUNKS_PATH.exists():
+        pytest.skip("chunks.jsonl is not built")
+    with CHUNKS_PATH.open(encoding="utf-8") as fh:
+        chunks = [json.loads(line) for line in fh]
+    appendix = [c for c in chunks if c["kind"] == "appendix"]
+    assert [c["chunk_id"].split("#")[1] for c in appendix] == [
+        *(f"pl01-nhom-{k}" for k in PL01_ROWS),
+        *(f"pl02-loai-{t}" for t in "abcd"),
+        "pl03-dong-1",
+        *(f"pl04-loai-{t}" for t in "efg"),
+    ]
+    for chunk in appendix:
+        lines = chunk["text"].split("\n")
+        legend = chunk["legend_line"]
+        if legend is not None:
+            assert lines[legend] == "Ghi chú:", chunk["chunk_id"]
+        note_end = legend if legend is not None else len(lines)
+        notes = lines[note_end - len(chunk["amendments"]) : note_end]
+        assert all(line.startswith("Ghi chú: Phụ lục") for line in notes), chunk["chunk_id"]
+        assert lines[note_end - len(chunk["amendments"]) - 1].startswith("(")  # the intro
+    by_id = {c["chunk_id"].split("#")[1]: c for c in appendix}
+    assert by_id["pl01-nhom-i-1"]["legend_line"] is None
+    assert by_id["pl01-nhom-ii-2"]["appendix_section"] == "Khách hàng tổ chức"
+    assert by_id["pl03-dong-1"]["amendments"] == []  # Phụ lục 03 was not replaced

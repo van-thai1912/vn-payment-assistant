@@ -11,8 +11,23 @@ Reads data/processed/parsed/{slug}.json (from ingestion.legal_parser) and data/m
   2,500 characters is split between paragraphs (`#d{N}-k{M}-p{K}`, `#d{N}-p{K}`). A lead-in of
   400 characters or less (the article intro, the khoản's first sentence) is repeated in every
   chunk or part of its unit.
-- Kept appendices are split at line boundaries into parts of about 1,500 characters
-  (`#pl{NN}-p{K}`).
+- A kept appendix with a table (ingestion/tables.py) gets one chunk per table row:
+  - Chunk ids:
+    - `#pl{NN}-nhom-{group}`: a group, e.g. `#pl01-nhom-i-3` for Nhóm I.3;
+    - `#pl{NN}-loai-{type}`: a type, e.g. `#pl02-loai-c`;
+    - `#pl{NN}-dong-{stt}`: a row with neither name, e.g. `#pl03-dong-1`.
+  - Breadcrumb: "… > Phụ lục NN. <title> > <section, e.g. I. Khách hàng cá nhân> > <row name>".
+  - Content, in this order:
+    1. the row's rendered lines;
+    2. the appendix intro ("(Ban hành kèm theo …)");
+    3. the dated note line;
+    4. the legend entries the row uses (ingestion.tables.legend_entries).
+    So only legend text can fall past the embedder's token limit. `legend_line` is the index of
+    the first legend line (null without one).
+  - Fields: appendix_row ("I.3", "C", "1"), appendix_row_name ("Nhóm I.3", "Giao dịch loại C",
+    null) and appendix_section ("Khách hàng cá nhân" or null).
+  A kept appendix without a table is split at line boundaries into parts of about 1,500
+  characters (`#pl{NN}-p{K}`).
 - Footnotes with no action that are not in the preamble (they quote the amending texts' final
   articles, with staged effective dates) become note chunks (`#fn{n}`). Each amended_by entry
   whose document is in the metadata but not in the corpus gets a note chunk built from the
@@ -49,6 +64,7 @@ from typing import Any
 from ingestion.extract import VN_TZ
 from ingestion.legal_parser import PARSED_DIR, iter_nodes, parse_application_dates
 from ingestion.metadata import ROOT, corpus_holds_text, load_metadata
+from ingestion.tables import legend_entries, row_chunk_suffix, section_label, section_name
 
 CHUNKS_PATH = ROOT / "data" / "processed" / "chunks.jsonl"
 REPORT_PATH = ROOT / "data" / "processed" / "chunk_report.json"
@@ -81,6 +97,13 @@ def iso(value: Any) -> str | None:
     if value in (None, ""):
         return None
     return value.isoformat() if isinstance(value, date) else str(value)
+
+
+def page_pair(value: Any) -> list[int | None]:
+    """A line's pages: a [first, last] pair, or a single page number (older parsed files)."""
+    if isinstance(value, (list, tuple)):
+        return [value[0], value[-1]]
+    return [value, value]
 
 
 def doc_ref(fn: dict[str, Any]) -> str:
@@ -246,10 +269,14 @@ class DocContext:
         content: list[str],
         footnotes: list[int],
         pages: list[int | None],
+        after_notes: list[str] | None = None,
         **fields: Any,
     ) -> dict[str, Any]:
+        """`after_notes`: lines placed after the note lines (an appendix row's legend)."""
         amendments = self.amendments(footnotes)
-        text = "\n".join([breadcrumb, *content, *(note_line(fn) for fn in amendments)])
+        lines = [breadcrumb, *content, *(note_line(fn) for fn in amendments)]
+        legend_line = len(lines) if after_notes else None
+        text = "\n".join([*lines, *(after_notes or [])])
         pages = [p for p in pages if p]
         record = {
             "chunk_id": f"{self.slug}#{chunk_id}",
@@ -266,6 +293,9 @@ class DocContext:
             "clause": None,
             "part": None,
             "appendix": None,
+            "appendix_row": None,
+            "appendix_row_name": None,
+            "appendix_section": None,
             "kind": kind,
             "text": text,
             "char_count": len(text),
@@ -274,6 +304,7 @@ class DocContext:
             "effective_from": self.effective_from(amendments),
             "page_start": min(pages) if pages else None,
             "page_end": max(pages) if pages else None,
+            "legend_line": legend_line,
         }
         record.update(fields)
         return record
@@ -478,12 +509,45 @@ def article_chunks(
     return chunks
 
 
+def table_row_chunks(ctx: DocContext, appendix: dict[str, Any]) -> list[dict[str, Any]]:
+    """One chunk per table row (see the module docstring)."""
+    number = appendix["number"]
+    label = f"Phụ lục {number}" + (f". {appendix['title']}" if appendix["title"] else "")
+    table = appendix["table"]
+    intro = [entry["text"] for entry in table["intro"]]
+    chunks = []
+    for row in table["rows"]:
+        if row["kind"] == "section":
+            continue
+        parts = [label, section_label(row["section"]), row["name"]]
+        crumb = breadcrumb(ctx, None, None, " > ".join(p for p in parts if p))
+        legend = [entry["text"] for entry in legend_entries(table, row)]
+        chunks.append(
+            ctx.chunk(
+                f"pl{number}-{row_chunk_suffix(row)}",
+                "appendix",
+                crumb,
+                [*row["lines"], *intro],
+                appendix["footnotes"],
+                row["pages"],
+                after_notes=legend,
+                appendix=number,
+                appendix_row=row["key"],
+                appendix_row_name=row["name"],
+                appendix_section=section_name(row["section"]),
+            )
+        )
+    return chunks
+
+
 def appendix_chunks(ctx: DocContext, appendix: dict[str, Any]) -> list[dict[str, Any]]:
+    if appendix.get("table"):
+        return table_row_chunks(ctx, appendix)
     number = appendix["number"]
     label = f"Phụ lục {number}" + (f". {appendix['title']}" if appendix["title"] else "")
     lines = [line for line in appendix["text"].split("\n") if line]
     pages = appendix.get("line_pages") or [appendix["page_start"]] * len(lines)
-    pieces = [Piece([line], [], [[page, page]]) for line, page in zip(lines, pages, strict=True)]
+    pieces = [Piece([line], [], [page_pair(p)]) for line, p in zip(lines, pages, strict=True)]
     chunks = []
     for k, part in enumerate(pack(pieces, PART_TARGET), start=1):
         content = merge(part)

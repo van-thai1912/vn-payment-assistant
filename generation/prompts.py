@@ -236,11 +236,15 @@ def render_context(
 
 
 def provision_label(meta: dict[str, Any], text: str = "") -> str:
-    """'Điều 26, khoản 1', 'Phụ lục 02 (phần 1)', or a note's own heading."""
+    """'Điều 26, khoản 1', 'Phụ lục 01, nhóm I.3', 'Phụ lục 02 (phần 1)', or a note's own
+    heading."""
     if meta.get("kind") == "note":
         return text.split("\n", 1)[0].rsplit(" > ", 1)[-1].strip() if text else "Ghi chú"
     if meta.get("appendix"):
         label = f"Phụ lục {meta['appendix']}"
+        row = meta.get("appendix_row_name")
+        if row:  # a table row: "Nhóm I.3" -> "nhóm I.3"
+            return f"{label}, {row[0].lower()}{row[1:]}"
         return f"{label} (phần {meta['part']})" if meta.get("part") else label
     label = f"Điều {meta.get('article')}"
     if meta.get("clause"):

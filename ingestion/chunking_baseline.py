@@ -8,7 +8,8 @@ Reads data/processed/parsed/{slug}.json (from ingestion.legal_parser) and data/m
 - One text stream per document:
   - the body in reading order: Chương, Mục and "Điều N. title" heading lines, then each unit's
     own text;
-  - then the kept appendices: "Phụ lục NN. title" and their lines.
+  - then the kept appendices: "Phụ lục NN. title" and their lines, which for a table are the
+    rendered lines: intro, sections, one line per labelled cell, legend; each line once.
 - Windows of about `size` characters run over the stream.
   - A window ends at whitespace.
   - The next one starts at the beginning of the word that holds the character `overlap`
@@ -36,7 +37,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
-from ingestion.chunking import DocContext, note_chunks
+from ingestion.chunking import DocContext, note_chunks, page_pair
 from ingestion.legal_parser import PARSED_DIR
 from ingestion.metadata import ROOT, load_metadata
 
@@ -129,7 +130,8 @@ def document_stream(parsed: dict[str, Any]) -> Stream:
         lines = [line for line in appendix["text"].split("\n") if line]
         pages = appendix.get("line_pages") or [appendix["page_start"]] * len(lines)
         for line, page in zip(lines, pages, strict=True):
-            stream.add(line, unit, (page, page))
+            first, last = page_pair(page)
+            stream.add(line, unit, (first, last))
     return stream
 
 
