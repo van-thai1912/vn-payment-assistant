@@ -21,7 +21,13 @@ def test_defaults_without_env(clean_env):
     assert s.judge_model == "claude-haiku-5-5"
     assert s.calibration_model == "claude-sonnet-5-5"
     assert s.llm_base_url is None
+    assert s.demo_spend_cap == 12.0
     assert not s.has_api_key
+
+
+def test_the_demo_spend_cap_comes_from_the_environment(clean_env):
+    clean_env.setenv("DEMO_SPEND_CAP", "2.5")
+    assert Settings(_env_file=None).demo_spend_cap == 2.5
 
 
 def test_never_reads_anthropic_api_key(clean_env, tmp_path):

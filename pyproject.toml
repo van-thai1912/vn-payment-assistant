@@ -44,6 +44,8 @@ select = ["E", "F", "W", "I", "UP", "B", "SIM"]
 [tool.ruff.lint.per-file-ignores]
 # RAGAS_DO_NOT_TRACK is set before ragas is imported
 "eval/ragas_eval.py" = ["E402"]
+# the repo root goes on sys.path before the project imports (chainlit adds only app/)
+"app/ui.py" = ["E402"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

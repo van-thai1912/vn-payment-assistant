@@ -39,5 +39,11 @@ hf_cache/
 .DS_Store
 Thumbs.db
 
-# Local Claude Code settings
+# Local Claude Code settings and the preview server config
 .claude/settings.local.json
+.claude/launch.json
+
+# Chainlit: session files, and the translations it copies at startup (vi.json is the demo's own)
+.files/
+.chainlit/translations/*
+!.chainlit/translations/vi.json

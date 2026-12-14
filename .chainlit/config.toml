@@ -1,0 +1,112 @@
+# Chainlit 2.12 settings for the demo (app/ui.py), from Chainlit's own template. Chainlit 2.12 sends
+# no telemetry, so there is no setting for it. Changes from the template: no file upload, no message
+# editing, no HTML, only the demo's own page as an allowed origin, the app name, a Vietnamese UI
+# (.chainlit/translations/vi.json) and the light theme (colours in public/theme.json).
+
+[project]
+# List of environment variables to be provided by each user to use the app.
+user_env = []
+
+# Duration (in seconds) during which the session is saved when the connection is lost
+session_timeout = 3600
+
+# Duration (in seconds) of the user session expiry
+user_session_timeout = 1296000  # 15 days
+
+# Enable third parties caching (e.g., LangChain cache)
+cache = false
+
+# Whether to persist user environment variables (API keys) to the database
+persist_user_env = false
+
+# Whether to mask user environment variables (API keys) in the UI with password type
+mask_user_env = false
+
+# Authorized origins: only the demo's own page (it listens on 127.0.0.1; app/ui.py applies the
+# same rule to the websocket, for any --port).
+allow_origins = ["http://localhost:8000", "http://127.0.0.1:8000"]
+
+[features]
+# Process and display HTML in messages. This can be a security risk.
+unsafe_allow_html = false
+
+# Process and display mathematical expressions. This can clash with "$" characters in messages.
+latex = false
+
+# Show user messages as typed, without markdown
+user_message_markdown = false
+
+# Autoscroll new user messages at the top of the window
+user_message_autoscroll = true
+
+# Autoscroll new assistant messages
+assistant_message_autoscroll = true
+
+# Automatically tag threads with the current chat profile (if a chat profile is used)
+auto_tag_thread = true
+
+# Allow users to edit their own messages (off: each edit would ask again and spend)
+edit_message = false
+
+# Allow users to share threads (backend + UI). Requires an app-defined on_shared_thread_view callback.
+allow_thread_sharing = false
+
+# Enable favorite messages
+favorites = false
+
+[features.slack]
+# Add emoji reaction when message is received (requires reactions:write OAuth scope)
+reaction_on_message_received = false
+
+# Authorize users to spontaneously upload files with messages (off: the demo reads no files)
+[features.spontaneous_file_upload]
+    enabled = false
+    accept = ["*/*"]
+    max_files = 20
+    max_size_mb = 500
+
+[features.audio]
+    # Enable audio features
+    enabled = false
+    # Sample rate of the audio
+    sample_rate = 24000
+
+[features.mcp]
+    # Enable Model Context Protocol (MCP) features
+    enabled = false
+
+    [features.mcp.user_servers]
+        # Opt-in: allow end-users to connect their own SSE or streamable-http MCP servers.
+        enabled = false
+        # Allowlist of permitted URL prefixes. Empty list = deny all.
+        allowed_urls = []
+
+[UI]
+# Name of the assistant.
+name = "Trợ lý pháp lý thanh toán số"
+
+default_theme = "light"
+
+# Force a specific language for all users: the Vietnamese strings in .chainlit/translations/vi.json
+language = "vi"
+
+# Whether to prompt user confirmation on clicking 'New Chat'
+confirm_new_chat = true
+
+# Description of the assistant. This is used for HTML tags.
+description = "Trả lời câu hỏi về ví điện tử và thanh toán không dùng tiền mặt từ văn bản pháp luật, kèm trích dẫn điều, khoản."
+
+# Chain of Thought (CoT) display mode. Can be "hidden", "tool_call" or "full".
+cot = "full"
+
+# The style of alert boxes. Can be "classic" or "modern".
+alert_style = "classic"
+
+# Load assistant logo directly from URL.
+logo_file_url = ""
+
+# Load assistant avatar image directly from URL.
+default_avatar_file_url = ""
+
+[meta]
+generated_by = "2.12.0"

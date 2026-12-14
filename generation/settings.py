@@ -8,6 +8,8 @@ Variables (blank values in .env count as unset, so the defaults apply):
 - JUDGE_MODEL: the RAGAS judge (default claude-haiku-5-5).
 - CALIBRATION_MODEL: judge calibration, a later phase (default claude-sonnet-5-5).
 - LLM_BASE_URL: the server for openai_compat; not used for anthropic.
+- DEMO_SPEND_CAP: the demo takes no new question once the usage ledger's total passes this many
+  US dollars (default 12, of the $14 budget).
 
 The settings never read ANTHROPIC_API_KEY (CLAUDE.md: Claude Code would then bill that key instead
 of the subscription), and describe() never shows the key.
@@ -35,6 +37,7 @@ ENV_VARS = (
     "JUDGE_MODEL",
     "CALIBRATION_MODEL",
     "LLM_BASE_URL",
+    "DEMO_SPEND_CAP",
 )
 
 
@@ -53,6 +56,7 @@ class Settings(BaseSettings):
     judge_model: str = "claude-haiku-5-5"
     calibration_model: str = "claude-sonnet-5-5"
     llm_base_url: str | None = None
+    demo_spend_cap: float = 12.0
 
     @property
     def has_api_key(self) -> bool:
@@ -67,6 +71,7 @@ class Settings(BaseSettings):
             "calibration_model": self.calibration_model,
             "llm_base_url": self.llm_base_url,
             "llm_api_key_set": self.has_api_key,
+            "demo_spend_cap": self.demo_spend_cap,
         }
 
 

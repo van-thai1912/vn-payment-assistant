@@ -22,8 +22,9 @@ Qdrant/Milvus, fine-tuning, vLLM. Do not add them early, not even as stubs.
 - Ingestion and indexing: LlamaIndex
 - LLM: Anthropic API through langchain-anthropic. Default model `claude-haiku-5-5` for answers
   and RAGAS; `claude-sonnet-5-5` only for judge calibration. Env vars: LLM_PROVIDER=anthropic,
-  LLM_API_KEY, LLM_MODEL, JUDGE_MODEL, CALIBRATION_MODEL. Build every chat model in one factory
-  function, so that LLM_PROVIDER=openai_compat plus LLM_BASE_URL can point at vLLM later
+  LLM_API_KEY, LLM_MODEL, JUDGE_MODEL, CALIBRATION_MODEL (and DEMO_SPEND_CAP for the demo). Build
+  every chat model in one factory function, so that LLM_PROVIDER=openai_compat plus LLM_BASE_URL
+  can point at vLLM later
 - Pass the API key explicitly from settings. Never read or export ANTHROPIC_API_KEY in shell
   config or scripts: Claude Code would then bill that key instead of my subscription
 - Claude Haiku 5.5 and Sonnet 5.5 return a 400 for any non-default temperature, top_p or top_k,
@@ -35,7 +36,11 @@ Qdrant/Milvus, fine-tuning, vLLM. Do not add them early, not even as stubs.
   Reranker: BAAI/bge-reranker-v2-m3. Must run on CPU; GPU optional
 - FAISS (faiss-cpu); BM25 (rank-bm25) on syllables plus syllable bigrams; pyvi word
   segmentation was tested and dropped (R@5 0.54 vs 0.65 on test set v1, commit 20a4499)
-- PDF: PyMuPDF. DOCX: python-docx. Config: pydantic-settings. UI: Chainlit
+- PDF: PyMuPDF. DOCX: python-docx. Config: pydantic-settings. UI: Chainlit 2.12 (it sends no
+  telemetry; a uv constraint keeps opentelemetry-sdk below 1.46, which traceloop-sdk 0.64 needs)
+- Check rules: generation.answer.CHECKS_VERSION. c2 (Task 6) exempts from the marker rule a
+  sentence that names no provision and whose numbers all come from the question, the restored
+  query or today's date
 
 ## Environment
 
@@ -102,11 +107,18 @@ Qdrant/Milvus, fine-tuning, vLLM. Do not add them early, not even as stubs.
 - Answer eval: `uv run python -m eval.answer_eval` (dry run: the first lookup, temporal,
   false_premise, partial and out_of_scope question; `--limit N`, `--full`, `--answer-effort`,
   `--concurrency 4`, `--max-cost 1.0`; eval/reports/answers_{ts}.json). `--rescore <report>`
-  reruns the checks on saved outputs with no API call; `--compare <report A> <report B>`
+  reruns the current checks on saved outputs with no API call and writes
+  `answers_<ts>_rescored-<checks version>.json` (never overwrites a report; `--suffix`);
+  `--compare <report A> <report B>`
 - RAGAS: `uv run python -m eval.ragas_eval eval/reports/answers_<ts>.json` (dry run of 5 in-scope
   questions; `--limit N`, `--full`, `--max-cost 1.0`; eval/reports/ragas_{ts}.json)
 - README "Answer evaluation (test set v1)" section:
   `uv run python -m eval.answer_summary <answers report> <ragas report> --readme`
+- Demo: `uv run chainlit run app/ui.py` (http://localhost:8000; listens on 127.0.0.1 only;
+  loads the index and bge-m3 at startup; no new question once the usage ledger passes
+  DEMO_SPEND_CAP, default $12, or after 30 questions in a session)
+- Demo check: `uv run python -m app.demo` (the 5 starters through the pipeline with stage
+  logging, a few cents; `--limit N`; eval/reports/demo_{ts}.json)
 - Add new commands here when you create them.
 
 ## Planned layout (phase 1)
@@ -120,7 +132,9 @@ generation/  settings.py, llm.py (model factory, structured calls, limiter), usa
 guardrails/  references.py, citation_check.py, number_check.py
 eval/        testset/, retrieval.py, gate_calibration.py, answer_eval.py, ragas_eval.py,
              answer_summary.py, reports/
-app/         ui.py
+app/         ui.py (Chainlit wiring), demo.py (starters, messages, spend guard, starter check);
+             Chainlit files: .chainlit/config.toml, .chainlit/translations/vi.json,
+             public/theme.json, chainlit.md
 tests/
 ```
 
