@@ -119,6 +119,10 @@ Qdrant/Milvus, fine-tuning, vLLM. Do not add them early, not even as stubs.
   DEMO_SPEND_CAP, default $12, or after 30 questions in a session)
 - Demo check: `uv run python -m app.demo` (the 5 starters through the pipeline with stage
   logging, a few cents; `--limit N`; eval/reports/demo_{ts}.json)
+- Demo GIF: `uv run python scripts/record_demo.py` (docs/demo.gif: Playwright drives the Edge
+  installed on Windows through the 5 starters; reuses a demo on 127.0.0.1:8000 or starts and
+  stops one; a few cents; raw frames in a temp folder or `--frames-dir`; `--limit N`;
+  eval/reports/demo_gif_{ts}.json)
 - Add new commands here when you create them.
 
 ## Planned layout (phase 1)
@@ -135,6 +139,8 @@ eval/        testset/, retrieval.py, gate_calibration.py, answer_eval.py, ragas_
 app/         ui.py (Chainlit wiring), demo.py (starters, messages, spend guard, starter check);
              Chainlit files: .chainlit/config.toml, .chainlit/translations/vi.json,
              public/theme.json, chainlit.md
+scripts/     record_demo.py (docs/demo.gif)
+docs/        demo.gif
 tests/
 ```
 
