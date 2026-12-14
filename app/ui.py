@@ -222,6 +222,15 @@ async def on_starter(action: cl.Action) -> None:
         await cl_context.emitter.task_end()
 
 
+async def drop_previous_sources() -> None:
+    """Chainlit's side panel lists every side element of the conversation: remove the previous
+    answer's, so the panel shows this answer's sources only. That answer keeps its source list,
+    but its [n] markers no longer open the text."""
+    for element in cl.user_session.get("side_elements") or []:
+        await element.remove()
+    cl.user_session.set("side_elements", [])
+
+
 async def ask(question: str) -> None:
     question = question.strip()
     if not question:
@@ -232,6 +241,7 @@ async def ask(question: str) -> None:
         await cl.Message(content=refusal).send()
         return
     cl.user_session.set("asked", asked + 1)
+    await drop_previous_sources()
     if not LOADER.ready:
         await asyncio.to_thread(LOADER.wait)
     if LOADER.error:
@@ -272,7 +282,13 @@ async def ask(question: str) -> None:
     await view.close()
     final = final_message(result, asked + 1, GUARD.per_session)
     elements = [cl.Text(name=name, content=text, display="side") for name, text in final.elements]
-    await cl.Message(content=final.content, elements=elements).send()
+    message = cl.Message(content=final.content)
+    await message.send()
+    # One at a time, in order: Chainlit sends a message's own elements concurrently, and its side
+    # panel stacks them in arrival order and takes its title from the last (the note, here).
+    for element in elements:
+        await element.send(for_id=message.id)
+    cl.user_session.set("side_elements", elements)
     memory = memory_mb()
     log.info(
         "question %d: %s, %.1f s, $%.4f, %d calls; memory %s MB, peak %s MB",

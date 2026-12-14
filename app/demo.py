@@ -395,16 +395,19 @@ def footer(result: AnswerResult, asked: int, limit: int = QUESTIONS_PER_SESSION)
 
 
 def element_text(result: AnswerResult, n: int) -> str:
-    """The full text of context chunk n as the model saw it, then the quotes the answer took
-    from it and whether each one is found there."""
+    """The full text of context chunk n as the model saw it, under a "[n] document, provision"
+    heading (the side panel stacks the chunks of an answer without their names), then the
+    quotes the answer took from it and whether each one is found there."""
     entry = next((c for c in result.context if c.get("n") == n), None)
     if entry is None:
         return ""
+    source = next((s for s in result.sources if s.n == n), None)
     lines = (entry.get("text") or "").split("\n")
     head, rest = lines[0], [line for line in lines[1:] if line.strip()]
     status = [line for line in rest if line.startswith("Tình trạng:")]
     body = [line for line in rest if not line.startswith("Tình trạng:")]
-    parts = [f"**{head}**"]
+    title = f"[{n}] {source.document}, {source.provision}" if source else f"[{n}]"
+    parts = [f"### {title}", f"_{head}_"]
     if status:
         parts.append(f"_{status[0]}_")
     parts += body
@@ -418,6 +421,15 @@ def element_text(result: AnswerResult, n: int) -> str:
     return "\n\n".join(parts)
 
 
+# Chainlit opens its side panel on the side elements of an answer, stacked and titled with the
+# last one's name: the note below comes last and names the panel.
+SOURCES_PANEL_TITLE = "Các đoạn được dẫn"
+SOURCES_PANEL_NOTE = (
+    "_Trên đây là nguyên văn các đoạn mà câu trả lời dẫn tới, theo số [n]. Bấm vào một dấu [n]"
+    " trong câu trả lời để xem riêng đoạn đó._"
+)
+
+
 @dataclass
 class FinalMessage:
     content: str
@@ -427,7 +439,8 @@ class FinalMessage:
 def final_message(
     result: AnswerResult, asked: int, limit: int = QUESTIONS_PER_SESSION
 ) -> FinalMessage:
-    """The answer, the source list, the status line and the footer; one element per source."""
+    """The answer, the source list, the status line and the footer; one element per source,
+    then the note that titles the side panel."""
     parts = [result.answer.strip()]
     elements: list[tuple[str, str]] = []
     if result.sources:
@@ -437,6 +450,7 @@ def final_message(
             lines.append(f"- [{s.n}] {s.document}, {s.provision} · {s.status}{link}")
             elements.append((f"[{s.n}]", element_text(result, s.n)))
         parts.append("\n".join(lines))
+        elements.append((SOURCES_PANEL_TITLE, SOURCES_PANEL_NOTE))
     parts.append(status_message(result))
     parts.append(footer(result, asked, limit))
     return FinalMessage("\n\n".join(parts), elements)

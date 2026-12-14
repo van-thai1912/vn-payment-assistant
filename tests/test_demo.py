@@ -12,6 +12,7 @@ from app.demo import (
     MODE_ITEMS,
     MODE_VALUES,
     QUESTIONS_PER_SESSION,
+    SOURCES_PANEL_TITLE,
     STAGE_TITLES,
     STARTERS,
     STARTERS_REPORT,
@@ -192,11 +193,14 @@ def test_the_final_message_has_the_answer_sources_status_and_footer():
     assert "[văn bản gốc](https://example.vn/76.pdf)" in sources
     assert status.startswith("✓")
     assert footer == f"_11,0 giây · 0,0026 USD · câu 3/{QUESTIONS_PER_SESSION} của phiên này_"
-    [(name, text)] = final.elements
+    [(name, text), (panel, note)] = final.elements
     assert name == "[1]"  # the element's name is the marker, so every [1] links to it
-    assert text.startswith("**40/2024/TT-NHNN – Thông tư (văn bản hợp nhất) > Điều 26.")
+    assert text.startswith("### [1] Thông tư 40/2024/TT-NHNN (văn bản hợp nhất), Điều 26\n\n")
+    assert "_40/2024/TT-NHNN – Thông tư (văn bản hợp nhất) > Điều 26." in text
     assert "_Tình trạng: đang có hiệu lực" in text and "100 triệu đồng một tháng" in text
     assert "“tối đa là 100 triệu đồng” (có nguyên văn trong đoạn này)" in text
+    # the last element names the side panel; its name is not in the text, so it is no link
+    assert panel == SOURCES_PANEL_TITLE and panel not in final.content and note
 
 
 def test_a_refusal_has_no_source_list():
