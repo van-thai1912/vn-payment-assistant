@@ -4,6 +4,7 @@ Usage:
     uv run python -m eval.review coverage
     uv run python -m eval.review flag eval/reports/retrieval_<ts>.json [--config hybrid_noaccent]
     uv run python -m eval.review csv eval/reports/retrieval_<ts>.json [--config hybrid_noaccent]
+        [--out eval/testset/review_x.csv] [--ids q23,q36]
     uv run python -m eval.review apply eval/testset/review_v1.csv
 
 - coverage: question types, and the questions with gold in each document, in a 50-vbhn appendix
@@ -11,9 +12,10 @@ Usage:
 - flag: sets needs_attention on each in-scope question with no gold unit in the config's top 5
   and adds a default note (gold ranks, top 3) to attention_note. A flag only explains a miss: the
   question and its gold are changed only for a real error, recorded in attention_note.
-- csv: eval/testset/review_v1.csv in UTF-8 with BOM (Excel shows Vietnamese), one row per
-  question, needs_attention rows first. The gold excerpt of a unit starts at its `evidence`
-  phrase (at most 300 characters); top-3 chunks that match a gold unit are marked ★.
+- csv: eval/testset/review_v1.csv (or --out) in UTF-8 with BOM (Excel shows Vietnamese), one row
+  per question (only --ids when given), needs_attention rows first. The gold excerpt of a unit
+  starts at its `evidence` phrase (at most 300 characters); an appendix unit names the table
+  rows its evidence matches; top-3 chunks that match a gold unit are marked ★.
 - apply: reads the verdicts back (UTF-8, comma or semicolon, as Excel saves it): ok sets
   verified to true; fix and drop rows are listed to be handled by hand.
 """
@@ -115,12 +117,33 @@ def _flat(text: str) -> str:
     return " ".join(text.split())
 
 
-def unit_label(item: dict[str, Any]) -> str:
+def appendix_rows(item: dict[str, Any], chunks: list[dict[str, Any]]) -> str:
+    """Which rows of a table appendix an appendix gold matches: "(Nhóm I.3)", "(Giao dịch loại
+    A, Giao dịch loại B)" or "(cả 4 dòng)"; empty for an appendix without rows."""
+    rows = [
+        c
+        for c in chunks
+        if c.get("slug") == item["slug"]
+        and c.get("kind") == "appendix"
+        and c.get("appendix") == str(item["appendix"])
+        and c.get("appendix_row")
+    ]
+    hit = [c for c in rows if matches(c, item)]
+    if not hit:
+        return ""
+    if len(rows) > 1 and len(hit) == len(rows):
+        return f" (cả {len(rows)} dòng)"
+    names = [c.get("appendix_row_name") or f"dòng {c['appendix_row']}" for c in hit]
+    return f" ({', '.join(names)})"
+
+
+def unit_label(item: dict[str, Any], chunks: list[dict[str, Any]] | None = None) -> str:
     form = gold_form(item)
     if form == "note":
         return f"{item['slug']}, ghi chú {item['note']}"
     if form == "appendix":
-        return f"{item['slug']}, Phụ lục {item['appendix']}"
+        rows = appendix_rows(item, chunks) if chunks else ""
+        return f"{item['slug']}, Phụ lục {item['appendix']}{rows}"
     clause = f", khoản {item['clause']}" if item.get("clause") else ""
     return f"{item['slug']}, Điều {item['article']}{clause}"
 
@@ -205,10 +228,17 @@ def review_rows(
     report: dict[str, Any],
     chunks: list[dict[str, Any]],
     config: str = PRE_REVIEW_CONFIG,
+    ids: list[str] | None = None,
 ) -> list[dict[str, str]]:
-    """One row per question, needs_attention rows first, then test-set order."""
+    """One row per question (only `ids` when given), needs_attention rows first, then test-set
+    order."""
     records = config_records(report, config)
     by_id = {c["chunk_id"]: c for c in chunks}
+    if ids:
+        unknown = sorted(set(ids) - {q["id"] for q in questions})
+        if unknown:
+            raise SystemExit(f"unknown question ids: {', '.join(unknown)}")
+        questions = [q for q in questions if q["id"] in ids]
     rows = []
     for q in questions:
         question = q["question"]
@@ -229,7 +259,9 @@ def review_rows(
                 "type": q["type"],
                 "mode": q["mode"],
                 "question": question,
-                "gold_units": "\n".join(f"[{i}] {unit_label(g)}" for i, g in enumerate(gold, 1)),
+                "gold_units": "\n".join(
+                    f"[{i}] {unit_label(g, chunks)}" for i, g in enumerate(gold, 1)
+                ),
                 "gold_excerpt": "\n".join(
                     f"[{i}] {excerpt(g, chunks)}" for i, g in enumerate(gold, 1)
                 ),
@@ -320,6 +352,7 @@ def main(argv: list[str] | None = None) -> int:
         if name == "csv":
             p.add_argument("--out", type=Path, default=REVIEW_PATH)
             p.add_argument("--chunks", type=Path, default=CHUNKS_PATH)
+            p.add_argument("--ids", default=None, help="comma list: only these questions")
     apply_parser = sub.add_parser("apply")
     apply_parser.add_argument("csv_path", type=Path)
     args = parser.parse_args(argv)
@@ -334,8 +367,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"flagged {len(flagged)}: {', '.join(flagged) or 'none'}")
         return 0
     if args.command == "csv":
+        ids = args.ids.split(",") if args.ids else None
         rows = review_rows(
-            questions, _load_report(args.report), read_chunks(args.chunks), args.config
+            questions, _load_report(args.report), read_chunks(args.chunks), args.config, ids
         )
         path = write_csv(rows, args.out)
         attention = sum(r["needs_attention"] == "yes" for r in rows)

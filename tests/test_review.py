@@ -193,3 +193,45 @@ def test_apply_verdicts_sets_verified_only_for_ok():
     assert [r["id"] for r in result["drop"]] == ["q2"]
     assert [r["id"] for r in result["missing"]] == ["q3"]
     assert [r["id"] for r in result["unknown"]] == ["q9"]
+
+
+# --- table appendices and a subset of questions -----------------------------------------------
+
+S = "50-2024-tt-nhnn-vbhn"
+
+
+def _row(chunk_id, text, row, name):
+    return {
+        **_chunk(chunk_id, text, kind="appendix", appendix="02"),
+        "appendix_row": row,
+        "appendix_row_name": name,
+    }
+
+
+ROWS = [
+    _row(f"{S}#pl02-loai-a", "PL 02 > Giao dịch loại A\nGiao dịch loại A – Hình thức: PIN", "A",
+         "Giao dịch loại A"),
+    _row(f"{S}#pl02-loai-b", "PL 02 > Giao dịch loại B\nGiao dịch loại B – Hình thức: OTP", "B",
+         "Giao dịch loại B"),
+]  # fmt: skip
+
+
+def test_appendix_units_name_the_rows_their_evidence_matches():
+    one = {"slug": S, "appendix": "02", "evidence": "Giao dịch loại B – Hình thức: OTP"}
+    every = {"slug": S, "appendix": "02", "evidence": "Hình thức:"}
+    questions = [_question("t", gold=[one, every])]
+    report = _report([_record("t", [1, 1], [f"{S}#pl02-loai-b"])])
+    (row,) = review_rows(questions, report, ROWS)
+    assert row["gold_units"].split("\n") == [
+        f"[1] {S}, Phụ lục 02 (Giao dịch loại B)",
+        f"[2] {S}, Phụ lục 02 (cả 2 dòng)",
+    ]
+
+
+def test_review_rows_can_keep_only_some_questions():
+    questions = [_question("a"), _question("b"), _question("c")]
+    report = _report([_record(q, [1], [f"{V}#d26"]) for q in "abc"])
+    rows = review_rows(questions, report, CHUNKS, ids=["c", "a"])
+    assert [r["id"] for r in rows] == ["a", "c"]
+    with pytest.raises(SystemExit):
+        review_rows(questions, report, CHUNKS, ids=["zz"])
