@@ -81,7 +81,8 @@ Qdrant/Milvus, fine-tuning, vLLM. Do not add them early, not even as stubs.
   (eval/testset/review_v1.csv, UTF-8 with BOM); after the review
   `uv run python -m eval.review apply eval/testset/review_v1.csv` (ok -> verified)
 - Retrieval eval on a Kaggle T4, one command at a time (`<KAGGLE_RUN>` is
-  `python "C:/Users/HP/.claude/skills/kaggle-gpu/scripts/kaggle_run.py"`):
+  `python "$HOME/.claude/skills/kaggle-gpu/scripts/kaggle_run.py"`, the kaggle-gpu skill's
+  script; `$HOME` expands in PowerShell and Git Bash):
   1. smoke test, no downloads: `uv run python eval/kaggle_job.py --smoke`
   2. after `uv add` or `uv lock`: `uv run python -m eval.kaggle requirements`
   3. `uv run python -m eval.kaggle stage` (.kaggle_data/: chunks.jsonl, chunks_fixed.jsonl,
@@ -164,7 +165,8 @@ tests/
 - Prefer consolidated texts (văn bản hợp nhất, VBHN) for current law. Keep originals with
   their dates so the assistant can answer "before and after" questions.
 - Never commit .env, API keys or scraped company FAQ text, and never print keys in logs.
-  Never use MoMo's (or any wallet's) name, logo or colors in the UI or in README screenshots.
+  Never use the name, logo or colors of any real wallet or bank in the UI or in README
+  screenshots.
 
 ## Vietnamese legal text: what the code must handle
 

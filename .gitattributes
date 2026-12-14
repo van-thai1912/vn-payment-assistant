@@ -3,3 +3,6 @@
 *.pdf binary
 *.doc binary
 *.docx binary
+# Images (docs/demo.gif)
+*.gif binary
+*.png binary
