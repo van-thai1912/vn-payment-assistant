@@ -1,0 +1,39 @@
+{
+ "experiment": "demo_gif",
+ "timestamp": "2026-12-14T15:08:11+07:00",
+ "git": {
+  "commit": "4f99b416f500badb66843a0f7a97b4bb4d50f6e6",
+  "dirty": true
+ },
+ "config": {
+  "viewport": {
+   "width": 1000,
+   "height": 700
+  },
+  "browser": "msedge (headless)",
+  "starters": [
+   "seed-01",
+   "q38",
+   "q30",
+   "q41",
+   "q49"
+  ],
+  "interval_s": 0.25,
+  "hold_s": 3.0,
+  "colors": 128,
+  "max_mb": 8.0,
+  "server": "started by the script"
+ },
+ "frames_captured": 36,
+ "encoding": "all frames",
+ "frames_in_gif": 36,
+ "length_s": 42.4,
+ "size_bytes": 926702,
+ "output": "docs/demo.gif",
+ "cost": {
+  "usd": 0.012475,
+  "calls": 5,
+  "input_tokens": 51437,
+  "output_tokens": 14663
+ }
+}
