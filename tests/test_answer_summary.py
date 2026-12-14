@@ -3,7 +3,7 @@
 from test_answer_eval import record
 
 from eval.answer_eval import all_metrics
-from eval.answer_summary import END, START, readme_section
+from eval.answer_summary import END, START, ragas_source_note, readme_section
 from eval.ragas_eval import CAVEATS, summarize_scores
 from eval.summary import update_readme
 
@@ -47,7 +47,7 @@ def reports():
 def test_section_has_the_tables_and_the_caveats_next_to_the_scores():
     answers, ragas = reports()
     text = readme_section(answers, ragas, ("answers_y.json", "ragas_z.json"))
-    assert text.startswith("## Answer evaluation (test set v1)")
+    assert text.startswith("### Answer evaluation (test set v1)")
     assert "gate at a dense top-1 cosine of 0.579" in text and "rescored" in text
     assert "| out of scope refused: gate / model / either | 0 / 1 / 1 of 1 |" in text
     assert "| answers passing every check |" in text
@@ -68,3 +68,29 @@ def test_readme_block_is_added_once_then_replaced(tmp_path):
     text = readme.read_text(encoding="utf-8")
     assert text.count(START) == 1 and "a2.json" in text and "a1.json" not in text
     assert text.index(END) < text.index("## Development")
+
+
+def test_the_check_rules_and_exempt_sentences_are_shown():
+    answers, ragas = reports()
+    answers["checks_version"] = "c2"
+    for which in ("citations_first_pass", "citations_after_repair"):
+        answers["metrics"][which]["sentences_exempt"] = 5
+    text = readme_section(answers, ragas, ("answers_y.json", "ragas_z.json"))
+    assert "rescored with check rules c2" in text
+    assert "| sentences exempt: numbers only from the question or today's date | 5 | 5 |" in text
+
+
+def test_a_note_says_when_ragas_scored_other_answers():
+    answers, ragas = reports()
+    ragas["questions"] = [{"id": "a"}, {"id": "p"}]
+    ragas["answers_report"] = "answers_x_rescored.json"
+    answers["questions"] = [{"id": "a", "answer": "A"}, {"id": "p", "answer": "P2"}]
+    scored = {"questions": [{"id": "a", "answer": "A"}, {"id": "p", "answer": "P1"}]}
+    note = ragas_source_note(answers, ragas, "answers_x_rescored-c2.json", scored)
+    assert note.startswith("RAGAS scored the answers of `answers_x_rescored.json`")
+    assert "1 of its 2 answers differs from the ones shown now (p)" in note
+    text = readme_section(answers, ragas, ("answers_x_rescored-c2.json", "r.json"), scored)
+    assert "> RAGAS scored the answers of" in text  # among the caveats, below the table
+    assert ragas_source_note(answers, ragas, "answers_x_rescored.json", scored) is None
+    same = ragas_source_note(answers, ragas, "other.json", {"questions": answers["questions"]})
+    assert same.endswith("The 2 answers RAGAS scored are the same.")

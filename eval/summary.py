@@ -7,8 +7,9 @@ Usage:
 
 - full(): main table, bootstrap intervals, metrics by type and by document, rerank budgets,
   refusal calibration, and the best config's misses with chunk titles (from chunks.jsonl).
-- --readme rewrites the "Retrieval evaluation (test set v1)" section of README.md between
-  the markers below (it is added before "## Development" the first time): the main table and
+- --readme rewrites the "Retrieval evaluation (test set v1)" section of README.md (a level-3
+  heading, under the README's "## Evaluation") between the markers below (it is added before
+  "## Development" the first time): the main table and
   the bootstrap intervals.
 """
 
@@ -207,7 +208,7 @@ def readme_section(report: dict[str, Any], report_name: str) -> str:
     where = device.get("gpu") or device.get("device") or "?"
     out_of_scope = testset.get("by_type", {}).get("out_of_scope", 0)
     lines = [
-        "## Retrieval evaluation (test set v1)",
+        "### Retrieval evaluation (test set v1)",
         "",
         f"{testset['questions']} verified questions ({report['configs'][0]['questions_scored']} in"
         f" scope, {out_of_scope} out of scope), run on {where}; report"
