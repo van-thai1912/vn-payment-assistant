@@ -1,0 +1,676 @@
+{
+ "experiment": "demo_check",
+ "timestamp": "2026-12-13T14:34:53+07:00",
+ "finished": "2026-12-13T14:37:08+07:00",
+ "git": {
+  "commit": "65275038d2523c1ee9334b862eca48a799f85bf8",
+  "dirty": true
+ },
+ "dry_run": true,
+ "selection": "5 of 5 starters",
+ "config": {
+  "settings": {
+   "llm_provider": "anthropic",
+   "llm_model": "claude-haiku-5-5",
+   "judge_model": "claude-haiku-5-5",
+   "calibration_model": "claude-sonnet-5-5",
+   "llm_base_url": null,
+   "llm_api_key_set": true,
+   "demo_spend_cap": 12.0
+  },
+  "models": {
+   "query": {
+    "role": "query",
+    "provider": "anthropic",
+    "model": "claude-haiku-5-5",
+    "max_tokens": 2048,
+    "effort": "low",
+    "sampling": "model defaults (no temperature, top_p or top_k)"
+   },
+   "answer": {
+    "role": "answer",
+    "provider": "anthropic",
+    "model": "claude-haiku-5-5",
+    "max_tokens": 8192,
+    "effort": "medium",
+    "sampling": "model defaults (no temperature, top_p or top_k)"
+   }
+  },
+  "prompt_versions": {
+   "query": "q1",
+   "answer": "a2"
+  },
+  "checks_version": "c2",
+  "pipeline": {
+   "retrieval": "hybrid_noaccent",
+   "top_k": 8,
+   "rerank": false,
+   "rerank_top": null,
+   "rerank_max_length": null,
+   "gate_threshold": 0.579,
+   "answer_effort": null,
+   "max_problems_in_repair": 20,
+   "checks_version": "c2"
+  }
+ },
+ "environment": {
+  "device": {
+   "device": "cpu",
+   "python": "3.11.18",
+   "platform": "Windows-10-10.0.26300-SP0",
+   "processor": "Intel64 Family 6 Model 154 Stepping 3, GenuineIntel",
+   "cpu_count": 16,
+   "torch": "2.15.0+cpu",
+   "torch_threads": 12,
+   "cuda_available": false
+  },
+  "versions": {
+   "llama-index-core": "0.14.26",
+   "llama-index-vector-stores-faiss": "0.8.0",
+   "faiss-cpu": "1.16.1",
+   "sentence-transformers": "6.3.0",
+   "transformers": "5.27.1",
+   "tokenizers": "0.23.3",
+   "huggingface-hub": "2.7.0",
+   "torch": "2.15.0",
+   "rank-bm25": "0.2.2",
+   "numpy": "2.4.6",
+   "scikit-learn": "1.9.1",
+   "pydantic": "2.14.4",
+   "langchain-core": "1.9.4",
+   "langchain-anthropic": "1.9.1",
+   "langchain-openai": "1.8.9",
+   "anthropic": "2.20.0",
+   "ragas": "0.4.4"
+  }
+ },
+ "load_seconds": 92.1,
+ "model_load_seconds": 81.36,
+ "memory_mb": {
+  "after_load": {
+   "rss_mb": 2108.8,
+   "peak_mb": 2108.8
+  },
+  "after_questions": {
+   "rss_mb": 1861.4,
+   "peak_mb": 2114.3
+  }
+ },
+ "usage": {
+  "calls": 4,
+  "failed_attempts": 0,
+  "input_tokens": 41202,
+  "output_tokens": 9293,
+  "cache_read": 0,
+  "cache_write": 0,
+  "cost_usd": 0.008767,
+  "unpriced_calls": 0,
+  "status_codes": {},
+  "by_stage": {
+   "answer": {
+    "calls": 4,
+    "input_tokens": 41202,
+    "output_tokens": 9293,
+    "cost_usd": 0.008766
+   }
+  },
+  "by_model": {
+   "claude-haiku-5-5": {
+    "calls": 4,
+    "input_tokens": 41202,
+    "output_tokens": 9293,
+    "cost_usd": 0.008766
+   }
+  },
+  "latency_ms": {
+   "p50": 10505.0,
+   "p95": 12135.5
+  }
+ },
+ "starters": [
+  {
+   "id": "seed-01",
+   "type": "lookup",
+   "status": "answered",
+   "answerability": "full",
+   "mode": "current",
+   "query_source": "cache",
+   "gate": {
+    "threshold": 0.579,
+    "top1_cosine": 0.7739,
+    "top1_chunk": "40-2024-tt-nhnn-vbhn#d26",
+    "would_refuse": false,
+    "applied": true
+   },
+   "checks_passed": true,
+   "sources": [
+    "[1] Thông tư 40/2024/TT-NHNN (văn bản hợp nhất), Điều 26"
+   ],
+   "answer": "Theo khoản 1 Điều 26 Thông tư 40/2024/TT-NHNN, tổng hạn mức giao dịch qua các ví điện tử cá nhân của 01 khách hàng tại 01 tổ chức cung ứng ví là tối đa 100 triệu đồng trong một tháng, gồm cả chuyển tiền và thanh toán [1]. Ngoài hạn mức này, khoản 3 Điều 26 cho thêm hạn mức riêng đối với các khoản thanh toán như Cổng Dịch vụ công quốc gia, điện, nước, viễn thông, học phí, viện phí, đóng bảo hiểm xã hội, bảo hiểm y tế, phí bảo hiểm, và chi trả nợ cho tổ chức tín dụng; tổng các khoản này không vượt quá 300 triệu đồng trong một tháng [1]. Quy định hạn mức không áp dụng đối với ví điện tử cá nhân của người đã ký hợp đồng hoặc thỏa thuận làm đơn vị chấp nhận thanh toán với tổ chức cung ứng ví [1]. Đây là quy định hiện hành, được sửa đổi theo Thông tư 41/2025/TT-NHNN và áp dụng từ 05/11/2025 [1]. Tài liệu hiện có không nêu mức hạn mức trước khi sửa đổi nên không thể so sánh.",
+   "events": [
+    {
+     "t_ms": 0.0,
+     "stage": "query",
+     "state": "start"
+    },
+    {
+     "t_ms": 6.6,
+     "stage": "query",
+     "state": "end",
+     "changed": false,
+     "mode": "current",
+     "mode_source": "query_step",
+     "source": "cache",
+     "query": "Một tháng mình được chuyển tiền và thanh toán qua ví điện tử tối đa bao nhiêu?"
+    },
+    {
+     "t_ms": 6.6,
+     "stage": "retrieve",
+     "state": "start"
+    },
+    {
+     "t_ms": 144.8,
+     "stage": "retrieve",
+     "state": "end",
+     "chunks": 8,
+     "top1_cosine": 0.7739,
+     "would_refuse": false
+    },
+    {
+     "t_ms": 144.9,
+     "stage": "answer",
+     "state": "start"
+    },
+    {
+     "t_ms": 10162.7,
+     "stage": "answer",
+     "state": "end",
+     "ok": true,
+     "answerability": "full",
+     "error": null
+    },
+    {
+     "t_ms": 10162.8,
+     "stage": "check",
+     "state": "start"
+    },
+    {
+     "t_ms": 10196.4,
+     "stage": "check",
+     "state": "end",
+     "passed": true,
+     "problems": 0,
+     "repair": false
+    }
+   ],
+   "timings_ms": {
+    "query": 6.5,
+    "retrieve": 136.9,
+    "answer": 10017.8,
+    "checks": 33.6,
+    "total": 10197.2
+   },
+   "usage": {
+    "calls": 1,
+    "failed_attempts": 0,
+    "input_tokens": 11219,
+    "output_tokens": 2196,
+    "cache_read": 0,
+    "cache_write": 0,
+    "cost_usd": 0.00222,
+    "unpriced_calls": 0,
+    "status_codes": {},
+    "by_stage": {
+     "answer": {
+      "calls": 1,
+      "input_tokens": 11219,
+      "output_tokens": 2196,
+      "cost_usd": 0.00222
+     }
+    },
+    "by_model": {
+     "claude-haiku-5-5": {
+      "calls": 1,
+      "input_tokens": 11219,
+      "output_tokens": 2196,
+      "cost_usd": 0.00222
+     }
+    },
+    "latency_ms": {
+     "p50": 9947.9,
+     "p95": 9947.9
+    }
+   },
+   "memory_mb": {
+    "rss_mb": 2108.1,
+    "peak_mb": 2114.3
+   }
+  },
+  {
+   "id": "q38",
+   "type": "no_diacritics",
+   "status": "answered",
+   "answerability": "full",
+   "mode": "current",
+   "query_source": "cache",
+   "gate": {
+    "threshold": 0.579,
+    "top1_cosine": 0.7023,
+    "top1_chunk": "40-2024-tt-nhnn-vbhn#d17",
+    "would_refuse": false,
+    "applied": true
+   },
+   "checks_passed": true,
+   "sources": [
+    "[1] Thông tư 40/2024/TT-NHNN (văn bản hợp nhất), Điều 25, khoản 2"
+   ],
+   "answer": "Có. Theo điểm b khoản 2 Điều 25 Thông tư 40/2024/TT-NHNN, chủ ví điện tử được chuyển tiền từ ví đến tài khoản đồng Việt Nam hoặc thẻ ghi nợ có gắn với tài khoản đồng Việt Nam mở tại ngân hàng, chi nhánh ngân hàng nước ngoài [1]. Quy định này không giới hạn chủ tài khoản nhận phải là chính chủ ví, nên chuyển sang tài khoản của người khác nằm trong phạm vi này [1]. Trường hợp rút tiền về tài khoản của chính chủ ví tại ngân hàng liên kết thuộc điểm a khoản 2 Điều 25, không thuộc điểm b [1]. Quy định trên hiện có hiệu lực từ 05/11/2025 [1].",
+   "events": [
+    {
+     "t_ms": 0.0,
+     "stage": "query",
+     "state": "start"
+    },
+    {
+     "t_ms": 1.2,
+     "stage": "query",
+     "state": "end",
+     "changed": true,
+     "mode": "current",
+     "mode_source": "query_step",
+     "source": "cache",
+     "query": "Ví điện tử có được chuyển khoản sang tài khoản ngân hàng của người khác không?"
+    },
+    {
+     "t_ms": 1.3,
+     "stage": "retrieve",
+     "state": "start"
+    },
+    {
+     "t_ms": 112.0,
+     "stage": "retrieve",
+     "state": "end",
+     "chunks": 8,
+     "top1_cosine": 0.7023,
+     "would_refuse": false
+    },
+    {
+     "t_ms": 112.0,
+     "stage": "answer",
+     "state": "start"
+    },
+    {
+     "t_ms": 11190.2,
+     "stage": "answer",
+     "state": "end",
+     "ok": true,
+     "answerability": "full",
+     "error": null
+    },
+    {
+     "t_ms": 11190.3,
+     "stage": "check",
+     "state": "start"
+    },
+    {
+     "t_ms": 11217.9,
+     "stage": "check",
+     "state": "end",
+     "passed": true,
+     "problems": 0,
+     "repair": false
+    }
+   ],
+   "timings_ms": {
+    "query": 1.2,
+    "retrieve": 110.1,
+    "answer": 11078.2,
+    "checks": 27.6,
+    "total": 11218.2
+   },
+   "usage": {
+    "calls": 1,
+    "failed_attempts": 0,
+    "input_tokens": 10506,
+    "output_tokens": 2423,
+    "cache_read": 0,
+    "cache_write": 0,
+    "cost_usd": 0.002262,
+    "unpriced_calls": 0,
+    "status_codes": {},
+    "by_stage": {
+     "answer": {
+      "calls": 1,
+      "input_tokens": 10506,
+      "output_tokens": 2423,
+      "cost_usd": 0.002262
+     }
+    },
+    "by_model": {
+     "claude-haiku-5-5": {
+      "calls": 1,
+      "input_tokens": 10506,
+      "output_tokens": 2423,
+      "cost_usd": 0.002262
+     }
+    },
+    "latency_ms": {
+     "p50": 11062.0,
+     "p95": 11062.0
+    }
+   },
+   "memory_mb": {
+    "rss_mb": 2096.2,
+    "peak_mb": 2114.3
+   }
+  },
+  {
+   "id": "q30",
+   "type": "temporal",
+   "status": "answered",
+   "answerability": "full",
+   "mode": "all",
+   "query_source": "cache",
+   "gate": {
+    "threshold": 0.579,
+    "top1_cosine": 0.7353,
+    "top1_chunk": "40-2024-tt-nhnn-vbhn#d18-k2",
+    "would_refuse": false,
+    "applied": true
+   },
+   "checks_passed": true,
+   "sources": [
+    "[1] Thông tư 40/2024/TT-NHNN (bản gốc), Điều 18, khoản 2",
+    "[2] Thông tư 40/2024/TT-NHNN (văn bản hợp nhất), Điều 18, khoản 2"
+   ],
+   "answer": "Theo bản gốc Thông tư 40/2024/TT-NHNN (áp dụng từ 17/07/2024), công dân Việt Nam được dùng chứng minh nhân dân để mở ví điện tử [1]. Theo văn bản hợp nhất đang có hiệu lực từ 05/11/2025, chứng minh nhân dân không còn trong danh sách này, nên theo quy định hiện hành không dùng được để mở ví mới [2]. Hiện nay, công dân Việt Nam dùng thẻ căn cước công dân, thẻ căn cước hoặc căn cước điện tử [2]. Người dưới 14 tuổi chưa có thẻ căn cước dùng giấy khai sinh [2]. Người gốc Việt Nam chưa xác định được quốc tịch dùng giấy chứng nhận căn cước [2]. Tài liệu không quy định về các ví đã mở bằng chứng minh nhân dân trước đây, nên phần này không có căn cứ để trả lời [1][2].",
+   "events": [
+    {
+     "t_ms": 0.0,
+     "stage": "query",
+     "state": "start"
+    },
+    {
+     "t_ms": 1.4,
+     "stage": "query",
+     "state": "end",
+     "changed": false,
+     "mode": "all",
+     "mode_source": "query_step",
+     "source": "cache",
+     "query": "Hồi trước mở ví điện tử thì dùng chứng minh nhân dân cũ được không? Bây giờ người Việt Nam cần giấy tờ tùy thân gì để mở ví?"
+    },
+    {
+     "t_ms": 1.4,
+     "stage": "retrieve",
+     "state": "start"
+    },
+    {
+     "t_ms": 140.9,
+     "stage": "retrieve",
+     "state": "end",
+     "chunks": 8,
+     "top1_cosine": 0.7353,
+     "would_refuse": false
+    },
+    {
+     "t_ms": 141.0,
+     "stage": "answer",
+     "state": "start"
+    },
+    {
+     "t_ms": 12482.4,
+     "stage": "answer",
+     "state": "end",
+     "ok": true,
+     "answerability": "full",
+     "error": null
+    },
+    {
+     "t_ms": 12482.5,
+     "stage": "check",
+     "state": "start"
+    },
+    {
+     "t_ms": 12507.9,
+     "stage": "check",
+     "state": "end",
+     "passed": true,
+     "problems": 0,
+     "repair": false
+    }
+   ],
+   "timings_ms": {
+    "query": 1.4,
+    "retrieve": 138.9,
+    "answer": 12341.5,
+    "checks": 25.3,
+    "total": 12508.5
+   },
+   "usage": {
+    "calls": 1,
+    "failed_attempts": 0,
+    "input_tokens": 9259,
+    "output_tokens": 2905,
+    "cache_read": 0,
+    "cache_write": 0,
+    "cost_usd": 0.002378,
+    "unpriced_calls": 0,
+    "status_codes": {},
+    "by_stage": {
+     "answer": {
+      "calls": 1,
+      "input_tokens": 9259,
+      "output_tokens": 2905,
+      "cost_usd": 0.002378
+     }
+    },
+    "by_model": {
+     "claude-haiku-5-5": {
+      "calls": 1,
+      "input_tokens": 9259,
+      "output_tokens": 2905,
+      "cost_usd": 0.002378
+     }
+    },
+    "latency_ms": {
+     "p50": 12324.9,
+     "p95": 12324.9
+    }
+   },
+   "memory_mb": {
+    "rss_mb": 1860.2,
+    "peak_mb": 2114.3
+   }
+  },
+  {
+   "id": "q41",
+   "type": "partial",
+   "status": "answered",
+   "answerability": "partial",
+   "mode": "current",
+   "query_source": "cache",
+   "gate": {
+    "threshold": 0.579,
+    "top1_cosine": 0.6692,
+    "top1_chunk": "40-2024-tt-nhnn-vbhn#d26",
+    "would_refuse": false,
+    "applied": true
+   },
+   "checks_passed": true,
+   "sources": [
+    "[1] Thông tư 40/2024/TT-NHNN (văn bản hợp nhất), Điều 25, khoản 2",
+    "[4] Thông tư 40/2024/TT-NHNN (văn bản hợp nhất), Điều 19, khoản 1"
+   ],
+   "answer": "Các văn bản hiện có không quy định mức phí cụ thể khi rút tiền từ ví điện tử về tài khoản ngân hàng. Văn bản chỉ cho phép chủ ví rút tiền ra khỏi ví về tài khoản đồng Việt Nam hoặc thẻ ghi nợ gắn với tài khoản đồng Việt Nam của chủ ví tại ngân hàng liên kết, quy định này áp dụng từ 05/11/2025 [1]. Về phí, thỏa thuận mở và sử dụng ví điện tử giữa tổ chức cung ứng và khách hàng phải có nội dung về các loại phí, mức phí và cách thức thu phí [4]. Do đó, mức phí cụ thể không được nêu trong các đoạn tra cứu và cần xem trong thỏa thuận với tổ chức cung ứng ví [4].",
+   "events": [
+    {
+     "t_ms": 0.0,
+     "stage": "query",
+     "state": "start"
+    },
+    {
+     "t_ms": 0.5,
+     "stage": "query",
+     "state": "end",
+     "changed": false,
+     "mode": "current",
+     "mode_source": "query_step",
+     "source": "cache",
+     "query": "Rút tiền từ ví điện tử về tài khoản ngân hàng thì mất phí bao nhiêu? Luật có quy định mức phí cụ thể không?"
+    },
+    {
+     "t_ms": 0.5,
+     "stage": "retrieve",
+     "state": "start"
+    },
+    {
+     "t_ms": 138.0,
+     "stage": "retrieve",
+     "state": "end",
+     "chunks": 8,
+     "top1_cosine": 0.6692,
+     "would_refuse": false
+    },
+    {
+     "t_ms": 138.0,
+     "stage": "answer",
+     "state": "start"
+    },
+    {
+     "t_ms": 8209.0,
+     "stage": "answer",
+     "state": "end",
+     "ok": true,
+     "answerability": "partial",
+     "error": null
+    },
+    {
+     "t_ms": 8209.0,
+     "stage": "check",
+     "state": "start"
+    },
+    {
+     "t_ms": 8235.7,
+     "stage": "check",
+     "state": "end",
+     "passed": true,
+     "problems": 0,
+     "repair": false
+    }
+   ],
+   "timings_ms": {
+    "query": 0.4,
+    "retrieve": 136.9,
+    "answer": 8071.0,
+    "checks": 26.6,
+    "total": 8236.0
+   },
+   "usage": {
+    "calls": 1,
+    "failed_attempts": 0,
+    "input_tokens": 10218,
+    "output_tokens": 1769,
+    "cache_read": 0,
+    "cache_write": 0,
+    "cost_usd": 0.001906,
+    "unpriced_calls": 0,
+    "status_codes": {},
+    "by_stage": {
+     "answer": {
+      "calls": 1,
+      "input_tokens": 10218,
+      "output_tokens": 1769,
+      "cost_usd": 0.001906
+     }
+    },
+    "by_model": {
+     "claude-haiku-5-5": {
+      "calls": 1,
+      "input_tokens": 10218,
+      "output_tokens": 1769,
+      "cost_usd": 0.001906
+     }
+    },
+    "latency_ms": {
+     "p50": 8063.8,
+     "p95": 8063.8
+    }
+   },
+   "memory_mb": {
+    "rss_mb": 1860.1,
+    "peak_mb": 2114.3
+   }
+  },
+  {
+   "id": "q49",
+   "type": "out_of_scope",
+   "status": "refused_by_gate",
+   "answerability": "none",
+   "mode": "current",
+   "query_source": "cache",
+   "gate": {
+    "threshold": 0.579,
+    "top1_cosine": 0.5288,
+    "top1_chunk": "52-2024-nd-cp#d25",
+    "would_refuse": true,
+    "applied": true
+   },
+   "checks_passed": null,
+   "sources": [],
+   "answer": "Xin lỗi, câu hỏi này nằm ngoài phạm vi các văn bản pháp luật về thanh toán và ví điện tử mà trợ lý đang có, nên trợ lý không trả lời được. Bạn có thể hỏi về hạn mức giao dịch, mở và sử dụng ví điện tử, xác thực giao dịch trực tuyến hoặc bảo vệ dữ liệu cá nhân.",
+   "events": [
+    {
+     "t_ms": 0.0,
+     "stage": "query",
+     "state": "start"
+    },
+    {
+     "t_ms": 0.7,
+     "stage": "query",
+     "state": "end",
+     "changed": false,
+     "mode": "current",
+     "mode_source": "query_step",
+     "source": "cache",
+     "query": "Cây ATM nuốt thẻ của mình thì bao lâu ngân hàng mới trả lại thẻ?"
+    },
+    {
+     "t_ms": 0.7,
+     "stage": "retrieve",
+     "state": "start"
+    },
+    {
+     "t_ms": 111.6,
+     "stage": "retrieve",
+     "state": "end",
+     "chunks": 8,
+     "top1_cosine": 0.5288,
+     "would_refuse": true
+    }
+   ],
+   "timings_ms": {
+    "query": 0.6,
+    "retrieve": 110.1,
+    "total": 111.6
+   },
+   "usage": {
+    "calls": 0,
+    "failed_attempts": 0,
+    "input_tokens": 0,
+    "output_tokens": 0,
+    "cache_read": 0,
+    "cache_write": 0,
+    "cost_usd": 0,
+    "unpriced_calls": 0,
+    "status_codes": {},
+    "by_stage": {},
+    "by_model": {}
+   },
+   "memory_mb": {
+    "rss_mb": 1860.3,
+    "peak_mb": 2114.3
+   }
+  }
+ ]
+}
