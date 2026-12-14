@@ -5,7 +5,7 @@ from test_answer_eval import record
 from eval.answer_eval import all_metrics
 from eval.answer_summary import END, START, ragas_source_note, readme_section
 from eval.ragas_eval import CAVEATS, summarize_scores
-from eval.summary import update_readme
+from eval.summary import HELD_OUT_NOTE, update_readme
 
 
 def reports():
@@ -94,3 +94,32 @@ def test_a_note_says_when_ragas_scored_other_answers():
     assert ragas_source_note(answers, ragas, "answers_x_rescored.json", scored) is None
     same = ragas_source_note(answers, ragas, "other.json", {"questions": answers["questions"]})
     assert same.endswith("The 2 answers RAGAS scored are the same.")
+
+
+def test_a_v2_section_with_the_prompt_comparison():
+    answers, ragas = reports()
+    answers["testset"] = {"questions": 20, "path": "questions_v2.jsonl"}
+    answers["config"]["prompt_versions"]["answer"] = "a3"
+    answers["questions"] = [
+        record("a", "lookup"),
+        record("p", "partial", answerability="partial"),
+        record("o", "out_of_scope", answerability="none", status="refused_by_model"),
+    ]
+    other, other_ragas = reports()
+    other["questions"] = [
+        record("a", "lookup", answerability="partial"),
+        record("p", "partial", answerability="partial"),
+        record("o", "out_of_scope", answerability="none", status="refused_by_model"),
+    ]
+    other["metrics"] = all_metrics(other["questions"])
+    compare = (other, other_ragas, ("answers_a2.json", "ragas_a2.json"))
+    text = readme_section(answers, ragas, ("answers_a3.json", "ragas_a3.json"), None, compare)
+    assert text.startswith("### Answer evaluation (test set v2, held out)")
+    assert "(2 in scope, 1 out of scope)" in text
+    assert "Prompt a3 against prompt a2 on the same questions" in text
+    assert "| measure | prompt a3 | prompt a2 |" in text
+    assert (
+        "| answers labelled partial, in-scope questions that are not of type partial | 0 of 1"
+        " | 1 of 1 |" in text
+    )
+    assert text.rstrip().endswith(HELD_OUT_NOTE)

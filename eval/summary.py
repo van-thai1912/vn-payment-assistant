@@ -13,10 +13,10 @@ Usage:
   with the chunks, and the other in-scope questions, whose gold did not. Per group and config:
   the metrics before and after; for the appendix questions each one's gold ranks; for the others
   the questions whose ranks moved and, for hybrid_noaccent, the paired bootstrap (after − before).
-- --readme rewrites the "Retrieval evaluation (test set v1)" section of README.md (a level-3
-  heading, under the README's "## Evaluation") between the markers below (it is added before
-  "## Development" the first time): the main table and
-  the bootstrap intervals.
+- --readme rewrites the README section of the report's test set, between its markers (a level-3
+  heading under "## Evaluation"): "Retrieval evaluation (test set v1)" or "(test set v2, held
+  out)", with the main table and the bootstrap intervals. A v2 section is added after the v1
+  section the first time, with the held-out note.
 """
 
 from __future__ import annotations
@@ -36,6 +36,26 @@ from retrieval.runtime import ROOT
 README_PATH = ROOT / "README.md"
 START = "<!-- retrieval-eval:start -->"
 END = "<!-- retrieval-eval:end -->"
+START_V2 = "<!-- retrieval-eval-v2:start -->"
+END_V2 = "<!-- retrieval-eval-v2:end -->"
+V2_FILE = "questions_v2.jsonl"
+HELD_OUT_NOTE = (
+    "Held out: test set v2 was written and verified before any result on it existed; each"
+    " configuration ran on it once, and nothing was changed because of a result on it."
+)
+
+
+def which_testset(report: dict[str, Any]) -> tuple[str, bool]:
+    """(the section's test set label, held out) from the report's test set file."""
+    if (report.get("testset") or {}).get("path") == V2_FILE:
+        return "test set v2, held out", True
+    return "test set v1", False
+
+
+def section_markers(held_out: bool, start: str = START, end: str = END) -> tuple[str, str]:
+    return (START_V2, END_V2) if held_out else (start, end)
+
+
 TYPES = ("lookup", "multi_hop", "temporal", "false_premise", "no_diacritics", "partial")
 
 
@@ -215,9 +235,21 @@ def readme_section(report: dict[str, Any], report_name: str) -> str:
     sel = report["selection"]
     device = report["environment"]["device"]
     where = device.get("gpu") or device.get("device") or "?"
+    where = "the laptop CPU" if where == "cpu" else where
     out_of_scope = testset.get("by_type", {}).get("out_of_scope", 0)
+    label, held_out = which_testset(report)
+    if sel.get("best_rerank_config"):
+        best = (
+            f"Best config: `{sel['best_config']}`; best config with the reranker:"
+            f" `{sel['best_rerank_config']}`."
+        )
+    else:
+        best = (
+            f"Best config: `{sel['best_config']}`. The reranker configs were not run here: Task 4"
+            " showed they add nothing on test set v1 (design decision 2)."
+        )
     lines = [
-        "### Retrieval evaluation (test set v1)",
+        f"### Retrieval evaluation ({label})",
         "",
         f"{testset['questions']} verified questions ({report['configs'][0]['questions_scored']} in"
         f" scope, {out_of_scope} out of scope), run on {where}; report"
@@ -226,13 +258,14 @@ def readme_section(report: dict[str, Any], report_name: str) -> str:
         "",
         *main_table(report),
         "",
-        f"Best config: `{sel['best_config']}`; best config with the reranker:"
-        f" `{sel.get('best_rerank_config')}`.",
+        best,
         "",
         "Paired bootstrap, A − B over the in-scope questions (2,000 resamples, fixed seed):",
         "",
         *bootstrap_table(report),
     ]
+    if held_out:
+        lines += ["", HELD_OUT_NOTE]
     return "\n".join(lines)
 
 
@@ -357,16 +390,23 @@ def comparison_text(result: dict[str, Any], names: tuple[str, str]) -> str:
 
 
 def update_readme(
-    section: str, path: Path = README_PATH, start: str = START, end: str = END
+    section: str,
+    path: Path = README_PATH,
+    start: str = START,
+    end: str = END,
+    after: str | None = None,
 ) -> None:
-    """Replace the README block between the start and end markers, or add it before
-    "## Development" the first time."""
+    """Replace the README block between the start and end markers. The first time, add it after
+    the `after` marker when the README has one, else before "## Development", else at the end."""
     text = path.read_text(encoding="utf-8")
     block = f"{start}\n{section}\n{end}"
     if start in text and end in text:
         head, rest = text.split(start, 1)
         tail = rest.split(end, 1)[1]
         text = head + block + tail
+    elif after is not None and after in text:
+        head, tail = text.split(after, 1)
+        text = head + after + "\n\n" + block + tail
     elif "\n## Development" in text:
         head, tail = text.split("\n## Development", 1)
         text = head.rstrip("\n") + "\n\n" + block + "\n\n## Development" + tail
@@ -388,6 +428,13 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     report = json.loads(args.report.read_text(encoding="utf-8"))
+    if args.readme:
+        _, held_out = which_testset(report)
+        start, end = section_markers(held_out)
+        section = readme_section(report, args.report.name)
+        update_readme(section, README_PATH, start, end, after=END if held_out else None)
+        print(f"updated {README_PATH.name}")
+        return 0
     if args.before:
         before = json.loads(args.before.read_text(encoding="utf-8"))
         result = compare_reports(report, before, load_questions(args.testset))
@@ -397,10 +444,6 @@ def main(argv: list[str] | None = None) -> int:
             print(f"wrote {args.out}")
         else:
             print(text)
-        return 0
-    if args.readme:
-        update_readme(readme_section(report, args.report.name))
-        print(f"updated {README_PATH.name}")
         return 0
     chunks = {c["chunk_id"]: c for c in read_chunks(args.chunks)} if args.chunks.exists() else {}
     text = full(report, chunks)
