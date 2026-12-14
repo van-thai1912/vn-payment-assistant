@@ -30,6 +30,7 @@ constraint-dependencies = ["opentelemetry-sdk<1.46"]
 
 [dependency-groups]
 dev = [
+    "playwright>=1.66.0",
     "pytest>=9.2.0",
     "ruff>=0.17.7",
 ]
