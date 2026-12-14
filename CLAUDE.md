@@ -31,7 +31,8 @@ Qdrant/Milvus, fine-tuning, vLLM. Do not add them early, not even as stubs.
   so the factory never sets them for Anthropic (temperature 0 only for openai_compat). Effort and
   max_tokens are set per role (query, answer, judge, calibration); thinking stays adaptive
 - RAGAS 0.4: the ragas.metrics.collections metrics, with the judge from make_chat_model through
-  eval.ragas_eval.RagasChatLLM and bge-m3 through EmbedderRagasEmbedding
+  eval.ragas_eval.RagasChatLLM and bge-m3 through EmbedderRagasEmbedding. user_input is the
+  restored query when it differs from the typed question (each row records user_input_source)
 - Embeddings: BAAI/bge-m3, also used as the RAGAS embedding model (no paid embedding API).
   Reranker: BAAI/bge-reranker-v2-m3. Must run on CPU; GPU optional
 - FAISS (faiss-cpu); BM25 (rank-bm25) on syllables plus syllable bigrams; pyvi word
@@ -41,6 +42,9 @@ Qdrant/Milvus, fine-tuning, vLLM. Do not add them early, not even as stubs.
 - Check rules: generation.answer.CHECKS_VERSION. c2 (Task 6) exempts from the marker rule a
   sentence that names no provision and whose numbers all come from the question, the restored
   query or today's date
+- Answer prompt: generation.prompts.ANSWER_PROMPT_VERSION, a3 since Task 7 (a2 plus one rule
+  against over-hedging; it won on test set v1 under a rule fixed before the runs). a2 stays
+  available (`--prompt a2`) and keeps its prompt hash
 
 ## Environment
 
@@ -58,7 +62,8 @@ Qdrant/Milvus, fine-tuning, vLLM. Do not add them early, not even as stubs.
 - Download documents: `uv run python -m ingestion.download`
 - Extract text: `uv run python -m ingestion.extract`
 - Parse structure: `uv run python -m ingestion.legal_parser` (data/processed/parsed/{slug}.json,
-  report in data/processed/parse_report.json)
+  report in data/processed/parse_report.json; an appendix with TABLE blocks gets its rows
+  rendered by ingestion/tables.py and a "table" entry)
 - Build chunks: `uv run python -m ingestion.chunking` (data/processed/chunks.jsonl, report in
   data/processed/chunk_report.json)
 - Baseline chunks for the ablation: `uv run python -m ingestion.chunking_baseline`
@@ -66,7 +71,8 @@ Qdrant/Milvus, fine-tuning, vLLM. Do not add them early, not even as stubs.
 - Build an index: `uv run python -m ingestion.build_index` (data/index/structured/); the baseline:
   `uv run python -m ingestion.build_index --chunks data/processed/chunks_fixed.jsonl --name fixed`.
   Chunk embeddings are cached in data/index/embedding_cache.sqlite, so a rebuild re-embeds only
-  changed chunks.
+  changed chunks. The manifest's appendix_tokens gives each appendix chunk's bge-m3 token count
+  against the 1,024-token limit and where the cut falls (only legend text may fall outside).
 - Search: `uv run python -m retrieval.search "câu hỏi" --mode current --k 5` (several queries at
   once; `--report` writes eval/reports/search_*.json; `--staged` loads one model at a time, for
   measuring only; `--download-only`; stage switches `--no-dense`, `--no-bm25`, `--no-rerank`,
@@ -75,11 +81,18 @@ Qdrant/Milvus, fine-tuning, vLLM. Do not add them early, not even as stubs.
   (eval/reports/retrieval_{timestamp}.json; `--configs`, `--limit N`; config names include
   `hybrid_noaccent`, `best@top20`, `best@top10`, `best@top10_len512`, `best@accented_oracle`)
 - Markdown tables from a report: `uv run python -m eval.summary eval/reports/retrieval_<ts>.json`
-  (`--out file.md`; `--readme` rewrites the README's "Retrieval evaluation (test set v1)" section)
+  (`--out file.md`; `--readme` rewrites the README section of the report's test set: "Retrieval
+  evaluation (test set v1)" or "(test set v2, held out)"; `--before <report>` compares two runs
+  in two groups: the questions with appendix gold and the other in-scope questions)
+- Retrieval eval without the reranker (Task 7, laptop CPU, a few minutes): `uv run python -m
+  eval.retrieval --configs dense,bm25_syllable,hybrid,hybrid_noaccent,best@fixed,best@current,best@all
+  --device cpu`; add `--testset eval/testset/questions_v2.jsonl` for test set v2
 - Test set review: `uv run python -m eval.review coverage`; after a pre-review run
   `uv run python -m eval.review flag <report>` and `uv run python -m eval.review csv <report>`
   (eval/testset/review_v1.csv, UTF-8 with BOM); after the review
-  `uv run python -m eval.review apply eval/testset/review_v1.csv` (ok -> verified)
+  `uv run python -m eval.review apply eval/testset/review_v1.csv` (ok -> verified). `csv` takes
+  `--out` and `--ids q23,q36` (only those rows); for test set v2 put `--testset
+  eval/testset/questions_v2.jsonl` before the subcommand
 - Retrieval eval on a Kaggle T4, one command at a time (`<KAGGLE_RUN>` is
   `python "$HOME/.claude/skills/kaggle-gpu/scripts/kaggle_run.py"`, the kaggle-gpu skill's
   script; `$HOME` expands in PowerShell and Git Bash):
@@ -99,7 +112,8 @@ Qdrant/Milvus, fine-tuning, vLLM. Do not add them early, not even as stubs.
   7. `uv run python -m eval.kaggle install runs/vn-payment-retrieval/<run>` (copies the indexes,
      cache and report into place and checks that they load here)
 - Answer one question: `uv run python -m generation.answer "câu hỏi"` (`--mode current|all`,
-  `--json`, `--no-gate`, `--rerank`, `--answer-effort low|medium|high`, `--device`)
+  `--json`, `--no-gate`, `--rerank`, `--answer-effort low|medium|high`, `--prompt a2|a3`,
+  `--device`)
 - LLM spend so far against the $14 budget: `uv run python -m generation.usage` (the ledger is
   data/processed/usage.jsonl, git-ignored; the query cache is data/processed/query_cache.sqlite)
 - Gate calibration: `uv run python -m eval.gate_calibration` (dry run of 5 questions; `--full`
@@ -107,14 +121,24 @@ Qdrant/Milvus, fine-tuning, vLLM. Do not add them early, not even as stubs.
   generation.answer.GATE_THRESHOLD
 - Answer eval: `uv run python -m eval.answer_eval` (dry run: the first lookup, temporal,
   false_premise, partial and out_of_scope question; `--limit N`, `--full`, `--answer-effort`,
-  `--concurrency 4`, `--max-cost 1.0`; eval/reports/answers_{ts}.json). `--rescore <report>`
-  reruns the current checks on saved outputs with no API call and writes
-  `answers_<ts>_rescored-<checks version>.json` (never overwrites a report; `--suffix`);
-  `--compare <report A> <report B>`
+  `--concurrency 4`, `--max-cost 1.0`, `--prompt a2|a3`, `--testset`; eval/reports/answers_{ts}.json).
+  `--rescore <report>` reruns the current checks on saved outputs with no API call and writes
+  `answers_<ts>_rescored-<checks version>.json` (never overwrites a report; `--suffix`; with
+  `--testset` it also recomputes the gold ranks from that test set); `--compare <report A>
+  <report B>` (over-hedging, partial and refusal counts, checks, latency, answerability flips);
+  `--estimate-from <answers report>` estimates a run without a dry run
 - RAGAS: `uv run python -m eval.ragas_eval eval/reports/answers_<ts>.json` (dry run of 5 in-scope
-  questions; `--limit N`, `--full`, `--max-cost 1.0`; eval/reports/ragas_{ts}.json)
-- README "Answer evaluation (test set v1)" section:
+  questions; `--limit N`, `--full`, `--max-cost 1.0`, `--testset`, `--estimate-from <ragas
+  report>`; eval/reports/ragas_{ts}.json)
+- Test set v2 runs (held out: no dry run, each once):
+  `uv run python -m eval.answer_eval --testset eval/testset/questions_v2.jsonl --full --prompt a3
+  --max-cost 0.50 --estimate-from eval/reports/answers_<v1 full run of a3>.json --device cpu`,
+  then `uv run python -m eval.ragas_eval eval/reports/answers_<v2 run>.json --testset
+  eval/testset/questions_v2.jsonl --full --max-cost 0.50 --estimate-from eval/reports/ragas_<v1
+  full run>.json --device cpu`
+- README "Answer evaluation" sections (the report's test set: v1, or v2 held out):
   `uv run python -m eval.answer_summary <answers report> <ragas report> --readme`
+  (`--compare-with <answers> <ragas>` adds another prompt's run on the same test set)
 - Demo: `uv run chainlit run app/ui.py` (http://localhost:8000; listens on 127.0.0.1 only;
   loads the index and bge-m3 at startup; no new question once the usage ledger passes
   DEMO_SPEND_CAP, default $12, or after 30 questions in a session)
@@ -130,19 +154,20 @@ Qdrant/Milvus, fine-tuning, vLLM. Do not add them early, not even as stubs.
 
 ```text
 data/        metadata.yaml, raw/ (original files, committed), processed/ (git-ignored)
-ingestion/   download.py, extract.py, legal_parser.py, chunking.py, build_index.py
+ingestion/   download.py, extract.py, legal_parser.py, tables.py, chunking.py, build_index.py
 retrieval/   embedder.py, bm25.py, hybrid.py, reranker.py, stores/faiss_store.py
 generation/  settings.py, llm.py (model factory, structured calls, limiter), usage.py (prices,
              ledger), query.py, prompts.py, answer.py, fakes.py (test model)
 guardrails/  references.py, citation_check.py, number_check.py
-eval/        testset/, retrieval.py, gate_calibration.py, answer_eval.py, ragas_eval.py,
+eval/        testset/ (questions.jsonl v1, questions_v2.jsonl v2 held out, review CSVs),
+             retrieval.py, gate_calibration.py, answer_eval.py, ragas_eval.py, summary.py,
              answer_summary.py, reports/
 app/         ui.py (Chainlit wiring), demo.py (starters, messages, spend guard, starter check);
              Chainlit files: .chainlit/config.toml, .chainlit/translations/vi.json,
              public/theme.json, chainlit.md
 scripts/     record_demo.py (docs/demo.gif)
 docs/        demo.gif
-tests/
+tests/       fixtures/ (50-2024-tt-nhnn-vbhn_p31-45.txt: the appendix pages as extracted)
 ```
 
 ## Data rules
@@ -190,6 +215,11 @@ tests/
   "[^n]" continues the previous footnote (a continuation from the previous page comes first).
   Signature stamps are dropped; page numbers and Công báo headers stay at the top of each page
   and the parser removes them.
+- Tables in the extract format: a ruled table whose header starts with "STT" (3+ columns) is
+  written where its text was, as "<<<TABLE>>>", a line of column labels (header rows combined
+  with " – "), one line per row (cells joined with " | ", an empty cell empty), "<<<END
+  TABLE>>>". A row with an empty STT continues the row above across a page break. Cell text is
+  rendered like the body ([^n] marks, subscripts such as Tksth kept whole).
 - Page headers and footers, page numbers and digital-signature blocks are noise.
 - Normalize Unicode to NFC. For indexing only, also normalize tone-mark placement
   (hoà to hòa) and lowercase. Keep the original text for display and citations.
@@ -199,7 +229,35 @@ tests/
   `#d{N}-k{M}`, `#d{N}-k{M}-p{K}`, `#d{N}-p{K}`, `#pl{NN}-p{K}`, and notes `#fn{n}` and
   `#amended-by-{slug}`. The fixed-size baseline (chunks_fixed.jsonl, for the ablation only) uses
   `{slug}#w{K}`.
+- An appendix with a table (Phụ lục 01–04 of 50/2024) is chunked by row:
+  - Chunk ids:
+    - `#pl{NN}-nhom-{group}`: a group, e.g. `#pl01-nhom-i-3` for Nhóm I.3;
+    - `#pl{NN}-loai-{type}`: a type, e.g. `#pl02-loai-c`;
+    - `#pl{NN}-dong-{stt}`: a row with neither name, e.g. `#pl03-dong-1`.
+  - Each row is rendered as one line per labelled cell ("Nhóm I.3 – Giao dịch loại C: …"); an
+    empty cell reads "(để trống)".
+  - A chunk holds, in this order:
+    1. the row's lines;
+    2. the appendix intro;
+    3. the dated note line;
+    4. the legend entries the row uses: the definitions of its symbols (G, T, Tksth), the notes
+       its marks point to, and every general note.
+  - Fields: appendix_row, appendix_row_name, appendix_section, legend_line.
+  - The fixed windows read the same rendered lines.
+  - An appendix without a table keeps `#pl{NN}-p{K}`.
 - When unsure how a document is formatted, look at the extracted text before writing rules.
+
+## Test sets
+
+- v1 (eval/testset/questions.jsonl, 50 questions): the development set. Prompts, chunking and
+  the gate were tuned on it.
+- v2 (eval/testset/questions_v2.jsonl, 20 questions, source "drafted-v2"): held out.
+  - It was written from the chunk texts after the table change, and verified before any result on
+    it existed (the pre-review hybrid_noaccent check only flags misses for the review).
+  - Each config runs on it once, and nothing (code, prompt, chunking, gate, test set) is changed
+    because of a v2 result. A bug found on v2 is reported, not fixed and rerun.
+  - No dry runs on v2: each answers or RAGAS run is estimated from the v1 full run of the same
+    prompt (`--estimate-from`) and runs with `--max-cost 0.50`.
 
 ## API budget (about $14 in total)
 
