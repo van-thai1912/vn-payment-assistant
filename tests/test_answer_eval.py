@@ -315,3 +315,53 @@ def test_exempt_sentences_are_counted_only_where_the_checks_report_them():
     new = record("b", "lookup")
     new["checks"]["first"]["citations"]["stats"]["sentences_exempt"] = 2
     assert citation_metrics([new], "first")["sentences_exempt"] == 2
+
+
+def test_comparison_counts_over_hedging_and_flips():
+    def run(prompt, answers):
+        recs = [
+            record("l1", "lookup", answerability=answers[0]),
+            record("l2", "lookup", answerability=answers[1]),
+            record("p", "partial", answerability="partial"),
+            record("o", "out_of_scope", answerability="none", would_refuse=True),
+        ]
+        return {"config": {"models": {"answer": {"effort": "medium"}},
+                           "prompt_versions": {"answer": prompt}}, "questions": recs}  # fmt: skip
+
+    c = comparison(run("a2", ["partial", "partial"]), run("a3", ["full", "partial"]))
+    assert c["a"]["prompt"] == "a2" and c["b"]["prompt"] == "a3"
+    hedged = {"questions": 2, "partial": 2, "rate": 1.0, "ids": ["l1", "l2"]}
+    assert c["a"]["over_hedging"] == hedged
+    assert c["b"]["over_hedging"]["partial"] == 1
+    assert c["b"]["partial_labelled_partial"] == {"n": 1, "of": 1}
+    assert c["b"]["out_of_scope_refused"] == {"model": 1, "gate": 1, "either": 1, "of": 1}
+    assert c["answerability_flips_a_to_b"] == {"partial->full": ["l1"]}
+
+
+def test_preflight_estimate_from_a_named_report(tmp_path):
+    source = tmp_path / "answers_x.json"
+    source.write_text(json.dumps({"metrics": {"cost": {"mean_per_question_usd": 0.003}}}))
+    pre = preflight_estimate(20, tmp_path, source)
+    assert pre["estimated_cost_usd"] == 0.06 and pre["source"] == "answers_x.json"
+
+
+def test_rescore_with_a_test_set_recomputes_gold_ranks(tmp_path):
+    rec = _saved_record("Hạn mức 100 triệu đồng mỗi tháng [1].")
+    rec["context"][0]["slug"] = "x"
+    rec["context_gold_ranks"] = [None]
+    report = {"timestamp": "2026-12-12T23:00:00+07:00", "questions": [rec]}
+    path = tmp_path / "answers_20261212-230000.json"
+    path.write_text(json.dumps(report, ensure_ascii=False), encoding="utf-8")
+    question = {
+        "id": rec["id"], "question": rec["question"], "type": "lookup", "mode": "current",
+        "gold": [{"slug": "x", "article": "26", "clause": None,
+                  "evidence": "100 triệu"}],
+        "gold_answer": "x", "verified": True, "source": "drafted",
+    }  # fmt: skip
+    testset = tmp_path / "questions.jsonl"
+    testset.write_text(json.dumps(question, ensure_ascii=False) + "\n", encoding="utf-8")
+    out = rescore(path, metadata=[], testset=testset)
+    assert out["questions"][0]["context_gold_ranks"] == [1]
+    assert out["questions"][0]["gold"] == [{k: v for k, v in question["gold"][0].items()
+                                            if k != "evidence"}]  # fmt: skip
+    assert out["testset"]["regolded"] is True and out["testset"]["questions"] == 1

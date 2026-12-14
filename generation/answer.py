@@ -25,7 +25,7 @@ query step's end event carries text from the question: the restored query, for d
 
 Usage:
     uv run python -m generation.answer "câu hỏi" [--mode current|all] [--json] [--no-gate]
-        [--rerank] [--answer-effort low|medium] [--device auto]
+        [--rerank] [--answer-effort low|medium] [--prompt a2|a3] [--device auto]
 """
 
 from __future__ import annotations
@@ -45,11 +45,15 @@ from pydantic import BaseModel, Field
 
 from generation.llm import RequestLimiter, make_chat_model, structured_call
 from generation.prompts import (
+    ANSWER_PROMPT_VERSION,
+    ANSWER_PROMPT_VERSIONS,
     ERROR_TEXT,
     GATE_REFUSAL_TEXT,
     ContextChunk,
     answer_messages,
+    answer_system,
     document_label,
+    prompt_hash,
     provision_label,
     render_context,
     repair_messages,
@@ -377,9 +381,12 @@ class AnswerPipeline:
         limiter: RequestLimiter | None = None,
         today: date | None = None,
         call_options: dict[str, Any] | None = None,
+        answer_prompt: str = ANSWER_PROMPT_VERSION,
     ) -> None:
         if rerank and reranker is None:
             raise ValueError("rerank=True needs a reranker")
+        answer_system(answer_prompt)  # an unknown version fails here, not on the first question
+        self.answer_prompt = answer_prompt
         self.index = index
         self.embedder = embedder
         self.metadata = list(metadata)
@@ -423,6 +430,8 @@ class AnswerPipeline:
             "rerank_max_length": RERANK_MAX_LENGTH if self.rerank else None,
             "gate_threshold": self.gate_threshold,
             "answer_effort": self.answer_effort,
+            "answer_prompt": self.answer_prompt,
+            "prompt_hash": prompt_hash(self.answer_prompt),
             "max_problems_in_repair": MAX_PROBLEMS,
             "checks_version": CHECKS_VERSION,
         }
@@ -559,7 +568,7 @@ class AnswerPipeline:
         question_texts = [question, query.query]
         _emit(on_stage, "answer", "start")
         step = time.perf_counter()
-        messages = answer_messages(question, query.query, context, today)
+        messages = answer_messages(question, query.query, context, today, self.answer_prompt)
         first = self._call(messages, "answer", recorder)
         timings["answer"] = _ms(step)
         if not isinstance(first.parsed, AnswerOutput):
@@ -611,6 +620,7 @@ class AnswerPipeline:
                 today,
                 first_out.model_dump(),
                 first_checks.problems()[:MAX_PROBLEMS],
+                self.answer_prompt,
             )
             repair = self._call(messages, "repair", recorder)
             timings["repair"] = _ms(step)
@@ -672,6 +682,7 @@ def load_pipeline(
     limiter: RequestLimiter | None = None,
     warm_up: bool = True,
     read_only_cache: bool = False,
+    answer_prompt: str = ANSWER_PROMPT_VERSION,
 ) -> AnswerPipeline:
     """Load the structured index, bge-m3 (and the reranker when asked) and the chat models.
     With warm_up, the models are loaded and run once here, not on the first question. With
@@ -696,6 +707,7 @@ def load_pipeline(
         answer_effort=answer_effort,
         recorder=UsageRecorder(run_id(run)),
         limiter=limiter,
+        answer_prompt=answer_prompt,
     )
     if warm_up:
         pipeline.warm_up()
@@ -787,10 +799,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-gate", action="store_true", help="answer even below the gate")
     parser.add_argument("--rerank", action="store_true", help="rerank the top 10 (slow on CPU)")
     parser.add_argument("--answer-effort", choices=("low", "medium", "high"), default=None)
+    parser.add_argument("--prompt", choices=ANSWER_PROMPT_VERSIONS, default=ANSWER_PROMPT_VERSION)
     parser.add_argument("--device", default="auto")
     args = parser.parse_args(argv)
     pipeline = load_pipeline(
-        args.device, rerank=args.rerank, answer_effort=args.answer_effort, run="cli"
+        args.device,
+        rerank=args.rerank,
+        answer_effort=args.answer_effort,
+        run="cli",
+        answer_prompt=args.prompt,
     )
     print(f"models loaded and warmed up in {pipeline.load_seconds} s", file=sys.stderr)
     result = pipeline.answer(args.question, mode=args.mode, gate=not args.no_gate)

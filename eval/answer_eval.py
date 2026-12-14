@@ -6,20 +6,33 @@ Usage:
     uv run python -m eval.answer_eval --limit 10            # the first 10 questions
     uv run python -m eval.answer_eval --full                # all 50 questions
     uv run python -m eval.answer_eval --answer-effort low   # the effort comparison
-    uv run python -m eval.answer_eval --rescore eval/reports/answers_<ts>.json
+    uv run python -m eval.answer_eval --prompt a3           # an answer prompt version
+    uv run python -m eval.answer_eval --rescore eval/reports/answers_<ts>.json [--testset …]
     uv run python -m eval.answer_eval --compare <report A> <report B>
+    uv run python -m eval.answer_eval --testset eval/testset/questions_v2.jsonl --full \
+        --max-cost 0.50 --estimate-from eval/reports/answers_<v1 full run>.json
 
 --rescore reruns the current checks (generation.answer.CHECKS_VERSION) on a report's saved outputs
 with no API call and writes answers_<ts>_rescored-<checks version>.json (--suffix to change it). It
-never overwrites a report: the RAGAS reports record the sha256 of the answers they scored.
+never overwrites a report: the RAGAS reports record the sha256 of the answers they scored. Given
+--testset explicitly, it also recomputes each question's gold ranks in its saved context from
+that test set (after a review changed some gold) and records the test set's sha256.
+
+--compare prints, for two runs: the prompt and effort, over-hedging (answers labelled partial
+among the in-scope questions that are not of type partial), partial questions labelled partial,
+out-of-scope questions refused, checks passed, latency, cost, and the questions whose
+answerability changed from A to B.
 
 Every question goes through the answer step with the gate off (AnswerPipeline.answer(gate=False))
 and the gate's decision is recorded beside it, so both refusal levels are measured. Questions run
 4 at a time; the request limiter keeps at most 4 requests in flight (2 after repeated 429s).
 
 Cost: a dry run writes estimate_full_run (its mean cost per question × the size of the test set).
-A larger run starts only when its estimate, from the latest dry run, is within --max-cost (default
-$1), and it stops submitting questions once its spend passes the cap.
+A larger run starts only when its estimate, from the latest dry run (or from the report named by
+--estimate-from: its mean cost per question), is within --max-cost (default $1), and it stops
+submitting questions once its spend passes the cap. The held-out test set v2 has no dry run: its
+runs are estimated from the v1 full run of the same prompt (--estimate-from), and the report
+records the source.
 
 Output: eval/reports/answers_{timestamp}.json with the config, git commit and timestamp, each
 question's query step, context (chunk ids, metadata and the text the model saw), model outputs
@@ -67,7 +80,12 @@ from generation.answer import (
     settle,
 )
 from generation.llm import LIMITER, LLM_PACKAGES, model_info
-from generation.prompts import ANSWER_PROMPT_VERSION, QUERY_PROMPT_VERSION, prompt_hash
+from generation.prompts import (
+    ANSWER_PROMPT_VERSION,
+    ANSWER_PROMPT_VERSIONS,
+    QUERY_PROMPT_VERSION,
+    prompt_hash,
+)
 from generation.settings import get_settings
 from ingestion.metadata import load_metadata
 from retrieval.runtime import PACKAGES, ROOT, device_report, git_info, now_vn, package_versions
@@ -431,7 +449,17 @@ def latest_dry_run(reports_dir: Path) -> dict[str, Any] | None:
     return None
 
 
-def preflight_estimate(n_questions: int, reports_dir: Path) -> dict[str, Any]:
+def preflight_estimate(
+    n_questions: int, reports_dir: Path, source: Path | None = None
+) -> dict[str, Any]:
+    """The estimated cost of n questions: the mean cost per question of `source` (any answers
+    report) when given, else of the latest dry run, else a fallback."""
+    if source is not None:
+        report = json.loads(Path(source).read_text(encoding="utf-8"))
+        per = report["metrics"]["cost"]["mean_per_question_usd"]
+        return {"questions": n_questions, "estimated_cost_usd": round(per * n_questions, 4),
+                "basis": f"mean cost per question of {Path(source).name}",
+                "source": Path(source).name, "per_question_usd": per}  # fmt: skip
     dry = latest_dry_run(reports_dir)
     if dry is None:
         per = FALLBACK_COST_PER_QUESTION
@@ -481,8 +509,8 @@ def build_report(
                 "query": model_info("query", settings),
                 "answer": model_info("answer", settings, pipeline.answer_effort),
             },
-            "prompt_versions": {"query": QUERY_PROMPT_VERSION, "answer": ANSWER_PROMPT_VERSION},
-            "prompt_hash": prompt_hash(),
+            "prompt_versions": {"query": QUERY_PROMPT_VERSION, "answer": pipeline.answer_prompt},
+            "prompt_hash": prompt_hash(pipeline.answer_prompt),
             "pipeline": pipeline.settings(),
             "gate": "off for every question; its decision is recorded",
             "concurrency": concurrency,
@@ -556,13 +584,32 @@ def rescore_record(
     return record
 
 
-def rescore(path: Path, metadata: Sequence[dict[str, Any]] | None = None) -> dict[str, Any]:
+def regold_record(record: dict[str, Any], question: dict[str, Any]) -> dict[str, Any]:
+    """The record's gold and gold ranks in its saved context, from the test set's question."""
+    record = dict(record)
+    gold = question["gold"]
+    record["gold"] = [{k: v for k, v in g.items() if k != "evidence"} for g in gold]
+    record["context_gold_ranks"] = gold_ranks(record["context"], gold, k=CONTEXT_K) if gold else []
+    return record
+
+
+def rescore(
+    path: Path,
+    metadata: Sequence[dict[str, Any]] | None = None,
+    testset: Path | None = None,
+) -> dict[str, Any]:
     """A saved report with every check run again (same day as the run, for "today"), under the
-    current check rules (CHECKS_VERSION). `metadata` defaults to data/metadata.yaml."""
+    current check rules (CHECKS_VERSION). `metadata` defaults to data/metadata.yaml. With
+    `testset`, the gold and its ranks in each saved context come from that test set."""
     report = dict(json.loads(Path(path).read_text(encoding="utf-8")))
     today = date.fromisoformat(report["timestamp"][:10])
     docs = load_metadata() if metadata is None else metadata
     records = [rescore_record(r, today, docs) for r in report["questions"]]
+    if testset is not None:
+        questions = load_questions(testset)
+        by_id = {q["id"]: q for q in questions}
+        records = [regold_record(r, by_id[r["id"]]) if r["id"] in by_id else r for r in records]
+        report["testset"] = {**_testset_info(testset, questions), "regolded": True}
     report["checks_version"] = CHECKS_VERSION
     report["rescored_from"] = Path(path).name
     report["rescored_at"] = now_vn().isoformat(timespec="seconds")
@@ -572,18 +619,59 @@ def rescore(path: Path, metadata: Sequence[dict[str, Any]] | None = None) -> dic
     return report
 
 
+def over_hedging(records: Sequence[dict[str, Any]]) -> dict[str, Any]:
+    """Answers labelled partial among the in-scope questions that are not of type partial."""
+    rows = [r for r in records if r["type"] not in ("out_of_scope", "partial")]
+    ids = [r["id"] for r in rows if r["answerability"] == "partial"]
+    return {"questions": len(rows), "partial": len(ids), "rate": _rate(len(ids), len(rows)),
+            "ids": ids}  # fmt: skip
+
+
+def answerability_flips(a: Sequence[dict[str, Any]], b: Sequence[dict[str, Any]]) -> dict[str, Any]:
+    """Questions whose answerability changed from run A to run B, by direction."""
+    before = {r["id"]: r["answerability"] for r in a}
+    flips: dict[str, list[str]] = {}
+    for r in b:
+        old = before.get(r["id"])
+        if r["id"] in before and old != r["answerability"]:
+            flips.setdefault(f"{old}->{r['answerability']}", []).append(r["id"])
+    return flips
+
+
 def comparison(a: dict[str, Any], b: dict[str, Any]) -> dict[str, Any]:
-    """Two runs on the same questions: checks passed, answerability as expected, latency, cost."""
+    """Two runs on the same questions (see the module docstring)."""
 
     def summary(report: dict[str, Any]) -> dict[str, Any]:
         records = report["questions"]
         checked = [r for r in records if r.get("checks")]
         lat = latency_metrics(records)
+        ref = refusal_metrics(records)
+        oos = ref["out_of_scope"]
+        first = sum(r["checks"]["first"]["passed"] for r in checked)
+        final = sum(r["checks"]["final"]["passed"] for r in checked)
+        config = report.get("config") or {}
         return {
-            "effort": report["config"]["models"]["answer"].get("effort"),
+            "prompt": (config.get("prompt_versions") or {}).get("answer"),
+            "prompt_hash": config.get("prompt_hash"),
+            "effort": config["models"]["answer"].get("effort"),
             "questions": [r["id"] for r in records],
-            "first_pass_checks_passed": sum(r["checks"]["first"]["passed"] for r in checked),
-            "final_checks_passed": sum(r["checks"]["final"]["passed"] for r in checked),
+            "over_hedging": over_hedging(records),
+            "partial_labelled_partial": {
+                "n": ref["partial"]["labelled_partial"],
+                "of": ref["partial"]["questions"],
+            },
+            "out_of_scope_refused": {
+                "model": oos["refused_by_model"],
+                "gate": oos["refused_by_gate"],
+                "either": oos["refused_by_either"],
+                "of": oos["questions"],
+            },
+            "first_pass_checks_passed": first,
+            "final_checks_passed": final,
+            "checks_pass_rate": {
+                "first": _rate(first, len(checked)),
+                "final": _rate(final, len(checked)),
+            },
             "answerability_as_expected": sum(
                 1 for r in records if r["answerability"] == expected_answerability(r["type"])
             ),
@@ -596,7 +684,11 @@ def comparison(a: dict[str, Any], b: dict[str, Any]) -> dict[str, Any]:
             "cost_usd": cost_metrics(records)["total_usd"],
         }
 
-    return {"a": summary(a), "b": summary(b)}
+    return {
+        "a": summary(a),
+        "b": summary(b),
+        "answerability_flips_a_to_b": answerability_flips(a["questions"], b["questions"]),
+    }
 
 
 # --- printing ---------------------------------------------------------------------------------
@@ -656,12 +748,19 @@ def main(argv: list[str] | None = None) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--testset", type=Path, default=TESTSET_PATH)
+    parser.add_argument("--testset", type=Path, default=None, help=f"default {TESTSET_PATH.name}")
     parser.add_argument("--limit", type=int, default=None, help="the first N questions")
     parser.add_argument("--full", action="store_true", help="every question")
     parser.add_argument("--concurrency", type=int, default=4)
     parser.add_argument("--max-cost", type=float, default=DEFAULT_MAX_COST)
     parser.add_argument("--answer-effort", choices=("low", "medium", "high"), default=None)
+    parser.add_argument("--prompt", choices=ANSWER_PROMPT_VERSIONS, default=ANSWER_PROMPT_VERSION)
+    parser.add_argument(
+        "--estimate-from",
+        type=Path,
+        default=None,
+        help="estimate the cost from this answers report (no dry run, e.g. on test set v2)",
+    )
     parser.add_argument("--device", default="auto")
     parser.add_argument("--reports-dir", type=Path, default=REPORTS_DIR)
     parser.add_argument("--rescore", type=Path, default=None, help="recheck a saved report")
@@ -678,7 +777,7 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(comparison(a, b), ensure_ascii=False, indent=1))
         return 0
     if args.rescore:
-        report = rescore(args.rescore)
+        report = rescore(args.rescore, testset=args.testset)
         suffix = args.suffix if args.suffix is not None else f"_rescored-{CHECKS_VERSION}"
         try:
             path = write_report(report, args.reports_dir, suffix=suffix)
@@ -689,7 +788,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"\nreport: {path}")
         return 0
 
-    questions = load_questions(args.testset)
+    testset = args.testset or TESTSET_PATH
+    questions = load_questions(testset)
     dry_run = not args.full and args.limit is None
     if args.full:
         selected, selection = questions, f"all {len(questions)} questions"
@@ -698,8 +798,9 @@ def main(argv: list[str] | None = None) -> int:
     else:
         selected = typed_sample(questions)
         selection = "dry run: the first " + ", ".join(DRY_RUN_TYPES) + " question"
+    pre = None
     if not dry_run:
-        pre = preflight_estimate(len(selected), args.reports_dir)
+        pre = preflight_estimate(len(selected), args.reports_dir, args.estimate_from)
         print(
             f"estimate: ${pre['estimated_cost_usd']} for {len(selected)} questions ({pre['basis']})"
         )
@@ -709,7 +810,12 @@ def main(argv: list[str] | None = None) -> int:
 
     started = now_vn()
     t0 = time.perf_counter()
-    pipeline = load_pipeline(args.device, answer_effort=args.answer_effort, run="answer_eval")
+    pipeline = load_pipeline(
+        args.device,
+        answer_effort=args.answer_effort,
+        run="answer_eval",
+        answer_prompt=args.prompt,
+    )
     print(f"models loaded and warmed up in {pipeline.load_seconds} s; {len(selected)} questions")
     records, stopped = run_answers(
         pipeline, selected, concurrency=args.concurrency, max_cost=args.max_cost
@@ -720,13 +826,20 @@ def main(argv: list[str] | None = None) -> int:
         started=started,
         selection=selection,
         dry_run=dry_run,
-        testset=_testset_info(args.testset, questions),
+        testset=_testset_info(testset, questions),
         total_questions=len(questions),
         concurrency=args.concurrency,
         max_cost=args.max_cost,
         stopped=stopped,
     )
     report["wall_seconds"] = round(time.perf_counter() - t0, 1)
+    if pre is not None:
+        report["preflight_estimate"] = pre
+        if args.estimate_from is not None:
+            report["dry_run_note"] = (
+                f"no dry run: estimated from {args.estimate_from.name} (mean cost per question),"
+                " because a dry run would run held-out questions twice"
+            )
     path = write_report(report, args.reports_dir)
     print()
     print(format_metrics(report))

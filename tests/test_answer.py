@@ -9,9 +9,16 @@ from conftest import GOC, METADATA, VBHN
 
 from generation.answer import AnswerOutput, AnswerPipeline, Citation, format_result
 from generation.fakes import FakeJSONChatModel
-from generation.prompts import GATE_REFUSAL_TEXT
+from generation.prompts import (
+    A3_RULE,
+    ANSWER_SYSTEMS,
+    GATE_REFUSAL_TEXT,
+    answer_system,
+    prompt_hash,
+)
 from generation.query import QueryCache, QueryOutput
 from generation.usage import UsageRecorder
+from retrieval.runtime import ROOT
 
 QUESTION = "Một tháng chuyển tiền qua ví điện tử tối đa bao nhiêu?"
 D26_QUOTE = "tối đa là 100 triệu đồng một tháng"
@@ -361,3 +368,36 @@ def test_error_kind_keeps_only_the_kind():
     assert error_kind("parse error: ValidationError: 1 validation error") == "parse error"
     assert error_kind("repair failed: RateLimitError: 429") == "RateLimitError"
     assert error_kind(None) is None
+
+
+# --- answer prompt versions -------------------------------------------------------------------
+
+
+def test_a3_is_a2_with_one_rule_after_rule_2():
+    a2, a3 = ANSWER_SYSTEMS["a2"].split("\n"), ANSWER_SYSTEMS["a3"].split("\n")
+    assert len(a3) == len(a2) + 1
+    i = a2.index(next(line for line in a2 if line.startswith("2. ")))
+    assert a3[: i + 1] == a2[: i + 1] and a3[i + 1] == f"3. {A3_RULE}"
+    renumbered = [line.split(". ", 1)[1] if line[:1].isdigit() else line for line in a3[i + 2 :]]
+    original = [line.split(". ", 1)[1] if line[:1].isdigit() else line for line in a2[i + 1 :]]
+    assert renumbered == original
+    assert "q4" not in A3_RULE.lower() and "ví dụ" not in A3_RULE  # names no test question
+    with pytest.raises(ValueError):
+        answer_system("a9")
+
+
+def test_a2_hash_is_the_one_task_5_reports_record():
+    path = ROOT / "eval" / "reports" / "answers_20261212-223529.json"
+    if not path.exists():
+        pytest.skip("the Task 5 answers report is not here")
+    recorded = json.loads(path.read_text(encoding="utf-8"))["config"]["prompt_hash"]
+    assert prompt_hash("a2") == recorded and prompt_hash("a3") != recorded
+
+
+def test_the_pipeline_sends_its_answer_prompt(make_pipeline):
+    pipeline, _, answer_chat = make_pipeline([answer_with()])
+    pipeline.answer_prompt = "a3"
+    pipeline.answer(QUESTION)
+    assert A3_RULE in answer_chat.calls[0][0].content
+    assert pipeline.settings()["answer_prompt"] == "a3"
+    assert pipeline.settings()["prompt_hash"] == prompt_hash("a3")
