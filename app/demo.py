@@ -179,13 +179,13 @@ def _status_text(doc: dict[str, Any], by_doc_id: dict[str, dict], corpus: set[st
             _doc_name(by_doc_id[d]) if d in by_doc_id else f"{kind} {d}".strip() for d in merged
         )
         parts.append(f"văn bản hợp nhất, đang có hiệu lực (gồm sửa đổi của {names})")
-        parts.append(f"bản gốc áp dụng từ {vn_date(doc.get('base_effective_date'))}")
-        parts.append(f"sửa đổi mới nhất áp dụng từ {vn_date(doc.get('effective_date'))}")
+        parts.append(f"bản gốc có hiệu lực từ {vn_date(doc.get('base_effective_date'))}")
+        parts.append(f"sửa đổi mới nhất có hiệu lực từ {vn_date(doc.get('effective_date'))}")
     elif status == "amended":
         amenders = ", ".join(
             _doc_name(by_doc_id[d]) if d in by_doc_id else d for d in doc.get("amended_by") or []
         )
-        parts.append(f"bản gốc, áp dụng từ {vn_date(doc.get('effective_date'))}")
+        parts.append(f"bản gốc, có hiệu lực từ {vn_date(doc.get('effective_date'))}")
         parts.append(f"đã được sửa đổi bởi {amenders}; dùng cho câu hỏi về quy định trước đây")
     elif status == "partially_repealed":
         parts.append(f"có hiệu lực từ {vn_date(doc.get('effective_date'))}")
@@ -196,6 +196,7 @@ def _status_text(doc: dict[str, Any], by_doc_id: dict[str, dict], corpus: set[st
         parts.append(f"chưa có hiệu lực, áp dụng từ {vn_date(doc.get('effective_date'))}")
     else:
         parts.append(f"đang có hiệu lực từ {vn_date(doc.get('effective_date'))}")
+    parts += _application_texts(doc, by_doc_id)
     for amender_id in doc.get("amended_by") or []:
         amender = by_doc_id.get(amender_id)
         effective = (amender or {}).get("effective_date")
@@ -206,6 +207,26 @@ def _status_text(doc: dict[str, Any], by_doc_id: dict[str, dict], corpus: set[st
                 f" (chưa có hiệu lực{note})"
             )
     return "; ".join(parts)
+
+
+def _application_texts(doc: dict[str, Any], by_doc_id: dict[str, dict]) -> list[str]:
+    """'Điều 3, Điều 10 Thông tư 77/2025/TT-NHNN áp dụng từ 01/07/2026 với …, từ 01/10/2026
+    với …', from the document's application_dates (provisions of an amending text that apply
+    later than it takes effect)."""
+    groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for item in doc.get("application_dates") or []:
+        groups.setdefault((item["amended_by"], item["provisions"]), []).append(item)
+    kind = DOC_TYPES.get(doc.get("doc_type") or "", "")
+    texts = []
+    for (amender_id, provisions), items in groups.items():
+        amender = by_doc_id.get(amender_id)
+        name = _doc_name(amender) if amender else f"{kind} {amender_id}".strip()
+        dates = ", ".join(
+            f"từ {vn_date(i['date'])} với {i['applies_to']}"
+            for i in sorted(items, key=lambda i: str(i["date"]))
+        )
+        texts.append(f"{provisions} {name} áp dụng {dates}")
+    return texts
 
 
 def document_lines(metadata: Sequence[dict[str, Any]], today: date | None = None) -> list[str]:

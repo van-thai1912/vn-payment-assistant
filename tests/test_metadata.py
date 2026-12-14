@@ -219,6 +219,51 @@ def test_repealed_parts_need_a_repealed_status():
     assert any("must be a list" in e for e in validate_entry(_with(repealed_parts="16-18")))
 
 
+# --- application_dates ------------------------------------------------------------------------
+
+APPLY = {
+    "amended_by": "77/2025/TT-NHNN",
+    "provisions": "Điều 3, Điều 10",
+    "date": "2026-07-01",
+    "applies_to": "đơn vị chỉ cung cấp dịch vụ cho khách hàng tổ chức",
+}
+
+
+def _with_application(**item_changes):
+    return _with(amended_by=["77/2025/TT-NHNN"], application_dates=[{**APPLY, **item_changes}])
+
+
+def test_application_dates_pass():
+    assert validate_entry(_with_application()) == []
+    assert validate_entry(_with(application_dates=[])) == []  # empty means none
+
+
+@pytest.mark.parametrize(
+    ("changes", "fragment"),
+    [
+        ({"amended_by": "99/2099/TT-NHNN"}, "one of consolidates or amended_by"),
+        ({"provisions": ""}, "'provisions'"),
+        ({"applies_to": " "}, "'applies_to'"),
+        ({"date": "01/07/2026"}, "'date'"),
+        ({"effective_date": "2026-07-01"}, "unknown field"),
+    ],
+)
+def test_bad_application_dates_are_reported(changes, fragment):
+    errors = validate_entry(_with_application(**changes))
+    assert any(fragment in e for e in errors), errors
+    assert any("must be a list" in e for e in validate_entry(_with(application_dates="2026")))
+
+
+def test_77_2025_articles_3_and_10_apply_later_in_the_tt_50_vbhn(docs):
+    vbhn = next(d for d in docs if d["slug"] == "50-2024-tt-nhnn-vbhn")
+    dates = [(a["amended_by"], a["provisions"], a["date"]) for a in vbhn["application_dates"]]
+    assert dates == [
+        ("77/2025/TT-NHNN", "Điều 3, Điều 10", "2026-07-01"),
+        ("77/2025/TT-NHNN", "Điều 3, Điều 10", "2026-10-01"),
+    ]
+    assert "chỉ" in vbhn["application_dates"][1]["applies_to"]  # units serving only organisations
+
+
 def test_41_2025_is_partly_repealed_by_22_2026(docs):
     by_slug = {d["slug"]: d for d in docs}
     amend = by_slug["41-2025-tt-nhnn"]

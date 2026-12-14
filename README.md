@@ -105,15 +105,15 @@ and the demo (`app/ui.py`) shows its stages as steps.
 
 ## Data
 
-| document | type, issuer | issued | applies from | status (December 2026) | in the corpus |
+| document | type, issuer | issued | in force from | status (December 2026) | in the corpus |
 |---|---|---|---|---|---|
 | 40/2024/TT-NHNN on intermediary payment services, including e-wallets: consolidated text 76/VBHN-NHNN | circular, State Bank of Vietnam | 2026-05-26 (consolidation) | 2024-07-17; latest amendment 2026-05-19 | in force | the current rules, with 41/2025 and 22/2026 merged in |
-| 40/2024/TT-NHNN, original 2024 text | circular, State Bank of Vietnam | 2024-07-17 | 2024-07-17 (some articles from later dates, up to 2025-07-01) | amended | for before/after questions |
-| 41/2025/TT-NHNN, amending 40/2024 | circular, State Bank of Vietnam | 2025-11-05 | 2025-11-05 (some articles from 2026-01-01) | partly repealed: Articles 16–18 from 2026-05-19 | the amending text |
+| 40/2024/TT-NHNN, original 2024 text | circular, State Bank of Vietnam | 2024-07-17 | 2024-07-17 (some articles apply from later dates, up to 2025-07-01) | amended | for before/after questions |
+| 41/2025/TT-NHNN, amending 40/2024 | circular, State Bank of Vietnam | 2025-11-05 | 2025-11-05 (some articles apply from 2026-01-01) | partly repealed: Articles 16–18 from 2026-05-19 | the amending text |
 | 22/2026/TT-NHNN, amending 40/2024 | circular, State Bank of Vietnam | 2026-05-19 | 2026-05-19 | in force | through the consolidated text only |
 | 52/2024/NĐ-CP on non-cash payments | decree, Government | 2024-05-15 | 2024-07-01 | in force; to be amended by 436/2026 from 2027-03-01 | full text |
 | 436/2026/NĐ-CP, amending 52/2024 | decree, Government | 2026-12-05 | 2027-03-01 | not yet in force | not indexed (only an image scan is published); a status note flags the coming change |
-| 50/2024/TT-NHNN on the security of online banking services: consolidated text 25/VBHN-NHNN | circular, State Bank of Vietnam | 2026-01-20 (consolidation) | 2025-01-01; latest amendment 2026-03-01 | in force | with 77/2025/TT-NHNN merged in |
+| 50/2024/TT-NHNN on the security of online banking services: consolidated text 25/VBHN-NHNN | circular, State Bank of Vietnam | 2026-01-20 (consolidation) | 2025-01-01; latest amendment 2026-03-01, whose Articles 3 and 10 apply from 2026-07-01 (2026-10-01 for units serving only organisations) | in force | with 77/2025/TT-NHNN merged in |
 | 91/2025/QH15, Law on Personal Data Protection | law, National Assembly | 2025-06-26 | 2026-01-01 | in force | full text |
 
 The dates and statuses come from `data/metadata.yaml`; the files were retrieved on 2026-12-11.

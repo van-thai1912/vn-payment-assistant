@@ -98,12 +98,18 @@ def test_the_welcome_text_lists_the_corpus_from_metadata():
     assert "22/2026/TT-NHNN" in vbhn and "19/05/2026" in vbhn
     security = next(line for line in lines if "50/2024/TT-NHNN" in line)
     assert "Thông tư 77/2025/TT-NHNN" in security  # no metadata entry: named by its type
+    # effective dates read "có hiệu lực từ"; the later application dates read "áp dụng từ"
+    assert "bản gốc có hiệu lực từ 01/01/2025" in security
+    assert "sửa đổi mới nhất có hiệu lực từ 01/03/2026" in security
+    assert "Điều 3, Điều 10 Thông tư 77/2025/TT-NHNN áp dụng từ 01/07/2026 với đơn vị" in security
+    assert "từ 01/10/2026 với đơn vị chỉ cung cấp" in security
+    assert all("sửa đổi mới nhất áp dụng" not in line for line in lines)
     decree = next(line for line in lines if "52/2024/NĐ-CP" in line)
     assert "436/2026/NĐ-CP sẽ sửa đổi văn bản này từ 01/03/2027" in decree
     assert "chưa có trong dữ liệu" in decree
     amending = next(line for line in lines if "41/2025/TT-NHNN**" in line)
     assert "Điều 16, 17, 18 bị bãi bỏ từ 19/05/2026" in amending
-    original = next(line for line in lines if "bản gốc, áp dụng" in line)
+    original = next(line for line in lines if "bản gốc, có hiệu lực" in line)
     assert "quy định trước đây" in original
     # the pending note is about the date: after 01/03/2027 it is gone
     assert "sẽ sửa đổi" not in " ".join(document_lines(metadata, date(2027, 3, 2)))

@@ -40,7 +40,12 @@ REQUIRED_FIELDS = (
 # - repealed_parts: articles of this document that a later document repealed, as a list of
 #   {articles: ["16", ...], repealed_by: <doc_id in amended_by>, provision: "khoản 2 Điều 6",
 #   effective_date: YYYY-MM-DD}. The chunker marks those articles as repealed.
+# - application_dates: provisions of an amending document (one of consolidates or
+#   amended_by) that apply later than the document takes effect, as a list of
+#   {amended_by: <doc_id>, provisions: "Điều 3, Điều 10", date: YYYY-MM-DD,
+#   applies_to: "<who>"}. The demo's welcome message lists them.
 REPEALED_PART_FIELDS = ("articles", "repealed_by", "provision", "effective_date")
+APPLICATION_DATE_FIELDS = ("amended_by", "provisions", "date", "applies_to")
 NON_EMPTY_FIELDS = (
     "doc_id",
     "slug",
@@ -166,6 +171,34 @@ def _repealed_parts_errors(doc: dict[str, Any], label: str) -> list[str]:
     return errors
 
 
+def _application_dates_errors(doc: dict[str, Any], label: str) -> list[str]:
+    items = doc.get("application_dates")
+    if items in (None, []):
+        return []
+    if not isinstance(items, list):
+        return [f"{label}: application_dates must be a list"]
+    amending = set(doc.get("consolidates") or []) | set(doc.get("amended_by") or [])
+    amending.discard(doc.get("doc_id"))
+    errors = []
+    for i, item in enumerate(items, start=1):
+        where = f"{label}: application_dates[{i}]"
+        if not isinstance(item, dict):
+            errors.append(f"{where} is not a mapping")
+            continue
+        unknown = sorted(set(item) - set(APPLICATION_DATE_FIELDS))
+        if unknown:
+            errors.append(f"{where}: unknown field(s) {unknown}")
+        if item.get("amended_by") not in amending:
+            errors.append(f"{where}: 'amended_by' must be one of consolidates or amended_by")
+        for field in ("provisions", "applies_to"):
+            value = item.get(field)
+            if not (isinstance(value, str) and value.strip()):
+                errors.append(f"{where}: '{field}' must not be empty")
+        if not _is_iso_date(item.get("date")):
+            errors.append(f"{where}: 'date' must be an ISO date (YYYY-MM-DD)")
+    return errors
+
+
 # --- the corpus already holds a document's text ------------------------------------------------
 
 
@@ -240,6 +273,7 @@ def validate_entry(doc: Any) -> list[str]:
     if doc["consolidated"] is True and base_date in (None, ""):
         errors.append(f"{label}: 'base_effective_date' is required when consolidated is true")
     errors.extend(_repealed_parts_errors(doc, label))
+    errors.extend(_application_dates_errors(doc, label))
 
     slug = doc["slug"]
     if not isinstance(slug, str) or not SLUG_RE.match(slug):

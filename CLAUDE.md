@@ -153,6 +153,10 @@ tests/
   local_path, sha256, retrieved_at, notes. Dates are ISO (YYYY-MM-DD). Slugs are unique.
   Optional `repealed_parts` on a partially repealed document: [{articles, repealed_by (one of
   amended_by), provision, effective_date}]; the chunker flags those articles' chunks as repealed.
+  Optional `application_dates` when provisions of an amending text apply later than it takes
+  effect: [{amended_by (one of consolidates or amended_by), provisions, date, applies_to}]; the
+  demo's welcome message lists them. Effective dates read "có hiệu lực từ", application dates
+  "áp dụng từ".
 - The corpus already holds a document's text when the document is in the `consolidates` list of
   a consolidated text in the corpus (ingestion.metadata.text_holder). Such a document needs no
   download (ingestion.download skips it when it has no source_url) and gets no
