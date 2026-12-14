@@ -28,7 +28,13 @@ Rules, in the order they are applied:
   appendix heading or a signature line, whichever comes first. The preamble (before Chương I or
   Điều 1) is kept as metadata.
 - Appendices after the body are skipped when they are forms (a "CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT
-  NAM" header or "Mẫu số" lines); the others keep their lines (table cells one per line).
+  NAM" header or "Mẫu số" lines). The others are kept:
+  - an appendix with TABLE blocks (see ingestion/extract.py) gets its rows rendered with their
+    column labels, its intro and its legend as paragraphs, and a "table" entry holding them
+    (ingestion/tables.py);
+  - an appendix without one keeps its lines as they are.
+  Each kept appendix has "text" (one rendered line per line) and "line_pages" (a [first, last]
+  page pair per line).
 """
 
 from __future__ import annotations
@@ -44,6 +50,7 @@ from typing import Any
 
 from ingestion.extract import FOOTNOTE_SEPARATOR, VN_TZ
 from ingestion.metadata import ROOT, load_metadata
+from ingestion.tables import parse_appendix
 
 TEXT_DIR = ROOT / "data" / "processed" / "text"
 PARSED_DIR = ROOT / "data" / "processed" / "parsed"
@@ -963,14 +970,32 @@ def parse_document(text: str, doc: dict[str, Any] | None = None) -> dict[str, An
         if reason:
             skipped.append({**entry, "reason": reason})
             continue
+        lines = [(page, line) for page, line in appendix.lines[len(appendix.title_lines) :]]
+        table = parse_appendix([(page, line) for page, line in lines if line.strip()])
+        if table is not None:  # rows rendered with their column labels (ingestion/tables.py)
+            rendered = table.lines()
+            warnings += [f"Phụ lục {number}: {w}" for w in table.warnings]
+            kept.append(
+                {
+                    **entry,
+                    "text": "\n".join(text for text, _ in rendered),
+                    "line_pages": [pair for _, pair in rendered],
+                    "table": table.to_dict(),
+                }
+            )
+            continue
         # Table superscripts in the body are the table's own notes: "[^1]" -> "(1)".
         body = [
             (page, SPACES.sub(" ", MARKER.sub(lambda m: f"({m.group(1)})", line)).strip())
-            for page, line in appendix.lines[len(appendix.title_lines) :]
+            for page, line in lines
             if line.strip()
         ]
         kept.append(
-            {**entry, "text": "\n".join(t for _, t in body), "line_pages": [p for p, _ in body]}
+            {
+                **entry,
+                "text": "\n".join(t for _, t in body),
+                "line_pages": [[p, p] for p, _ in body],
+            }
         )
 
     footnotes = []

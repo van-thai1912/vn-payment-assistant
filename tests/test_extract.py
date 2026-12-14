@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import docx
 import pymupdf
 import pytest
@@ -13,8 +15,10 @@ from ingestion.extract import (
     footnote_marker_stats,
     is_likely_scanned,
     is_stamp_block,
+    join_pages,
     split_page,
 )
+from ingestion.metadata import ROOT
 
 
 def _doc(slug, ext):
@@ -332,3 +336,69 @@ def test_pdf_small_table_without_numbers_stays_in_the_body(tmp_path):
     assert report.small_blocks_kept_in_body == [
         {"page": 1, "blocks": 1, "first": "Small table cell"}
     ]
+
+
+# --- ruled tables -----------------------------------------------------------------------------
+
+REAL_PDF = ROOT / "data" / "raw" / "50-2024-tt-nhnn-vbhn.pdf"
+TABLE_FIXTURE = Path(__file__).parent / "fixtures" / "50-2024-tt-nhnn-vbhn_p31-45.txt"
+COLUMNS = (50, 100, 250, 450)
+ROWS = (100, 130, 160, 190)
+
+
+def _ruled_table_pdf(path, header):
+    """A page with a line above, a 3 x 3 ruled table (one cell on two lines, one empty) and a
+    line below. ASCII text: the base-14 fonts have no Vietnamese glyphs."""
+    pdf = pymupdf.open()
+    page = pdf.new_page()
+    page.insert_text((50, 80), "Phu luc 01. Phan loai giao dich", fontsize=11)
+    for x in COLUMNS:  # hairlines, as in the Công báo PDFs
+        page.draw_line((x, ROWS[0]), (x, ROWS[-1]), width=0.3)
+    for y in ROWS:
+        page.draw_line((COLUMNS[0], y), (COLUMNS[-1], y), width=0.3)
+    cells = [header, ("1", "Loai A", None), ("2", "Loai B", "")]
+    for r, row in enumerate(cells):
+        for c, text in enumerate(row):
+            if text:
+                page.insert_text((COLUMNS[c] + 4, ROWS[r] + 18), text, fontsize=11)
+    page.insert_text((COLUMNS[2] + 4, ROWS[1] + 12), "Soft OTP", fontsize=9)
+    page.insert_text((COLUMNS[2] + 4, ROWS[1] + 24), "hoac FIDO", fontsize=9)
+    page.insert_text((50, 230), "Ghi chu: G la gia tri cua giao dich.", fontsize=11)
+    pdf.save(path)
+
+
+def test_a_ruled_table_with_an_stt_header_becomes_a_table_block(tmp_path):
+    path = _raw_path(tmp_path, "table", "pdf")
+    _ruled_table_pdf(path, ("STT", "Giao dich", "Hinh thuc"))
+    pages, layout = extract_pdf(path)
+    lines = [line.rstrip() for line in pages[0].splitlines() if line.strip()]
+    assert lines == [
+        "Phu luc 01. Phan loai giao dich",
+        "<<<TABLE>>>",
+        "STT | Giao dich | Hinh thuc",
+        "1 | Loai A | Soft OTP hoac FIDO",
+        "2 | Loai B |",
+        "<<<END TABLE>>>",
+        "Ghi chu: G la gia tri cua giao dich.",
+    ]
+    (table,) = layout.tables
+    assert (table["page"], table["rows"], table["columns"], table["header_rows"]) == (1, 2, 3, 1)
+
+
+def test_a_table_without_an_stt_header_stays_as_text(tmp_path):
+    path = _raw_path(tmp_path, "other-table", "pdf")
+    _ruled_table_pdf(path, ("So", "Giao dich", "Hinh thuc"))
+    pages, layout = extract_pdf(path)
+    assert "<<<TABLE>>>" not in pages[0] and layout.tables == []
+    assert "Loai A" in pages[0]
+
+
+def test_real_appendix_pages_match_the_fixture():
+    if not REAL_PDF.exists():
+        pytest.skip(f"{REAL_PDF.name} is missing")
+    pages, layout = extract_pdf(REAL_PDF)
+    text = join_pages(pages)
+    assert text[text.index("<<<PAGE 31>>>") :] == TABLE_FIXTURE.read_text(encoding="utf-8")
+    assert [t["page"] for t in layout.tables] == [31, 32, 33, 34, 35, 36, 37, 38, 40, 41, 43, 44]
+    assert {t["header_rows"] for t in layout.tables if t["page"] in (40, 41)} == {2}
+    assert all(t["merged_data_cells"] == 0 and t["bars_replaced"] == 0 for t in layout.tables)
