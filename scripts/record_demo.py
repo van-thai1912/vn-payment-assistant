@@ -10,13 +10,13 @@ Usage:
 - The browser: the Microsoft Edge installed on Windows (Playwright channel "msedge"), headless, at
   1000x700 in the light theme, so no browser is downloaded.
 - The run: wait for the welcome message and the starter buttons, then click the starters in order
-  (seed-01, q38, q30, q41, q49) and wait for each final message (its footer "câu k/30"). After
+  (seed-01, q38, q33, q41, q49) and wait for each final message (its footer "câu k/30"). After
   seed-01 the [1] source opens in the side panel.
 - The frames: a screenshot every --interval seconds while the page changes. A frame that differs
   little from the last kept one is dropped, and the time between kept frames is capped, so the
   waits are cut; each finished answer is held about --hold seconds.
 - The GIF: Pillow, one adaptive palette for every frame (no dithering, so the Vietnamese text stays
-  sharp), optimized. Over --max-mb it retries with half the in-between frames, then without q30
+  sharp), optimized. Over --max-mb it retries with half the in-between frames, then without q33
   and q41.
 - Raw frames (PNG), frames.json, the page text and the server log go to --frames-dir (by default a
   new temp folder outside the repo). A report goes to eval/reports/demo_gif_{ts}.json.
@@ -53,8 +53,8 @@ HOST = "127.0.0.1"
 PORT = 8000
 URL = f"http://localhost:{PORT}"
 VIEWPORT = {"width": 1000, "height": 700}
-ORDER = ("seed-01", "q38", "q30", "q41", "q49")
-DROPPABLE = ("q30", "q41")  # left out first when the GIF is over budget
+ORDER = ("seed-01", "q38", "q33", "q41", "q49")
+DROPPABLE = ("q33", "q41")  # left out first when the GIF is over budget
 OUT_PATH = ROOT / "docs" / "demo.gif"
 REPORTS_DIR = ROOT / "eval" / "reports"
 SERVER_START_S = 300  # bge-m3 can take two minutes to load on a busy laptop
@@ -172,11 +172,11 @@ def encode_gif(frames: Sequence[Frame], colors: int = 128) -> bytes:
 
 def fit_gif(frames: Sequence[Frame], max_bytes: int, colors: int = 128) -> tuple[str, bytes, list]:
     """The first encoding within max_bytes: all frames, half the in-between frames, then without
-    q30 and q41 (and half the in-between frames)."""
+    q33 and q41 (and half the in-between frames)."""
     attempts = [
         ("all frames", list(frames)),
         ("half the in-between frames", thin(frames)),
-        ("without q30 and q41", thin(without(frames, DROPPABLE))),
+        ("without q33 and q41", thin(without(frames, DROPPABLE))),
     ]
     sizes = []
     for label, chosen in attempts:

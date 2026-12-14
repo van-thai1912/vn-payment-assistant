@@ -49,8 +49,10 @@ from retrieval.runtime import ROOT, git_info, memory_mb, now_vn, stamp
 APP_NAME = "Trợ lý pháp lý thanh toán số"
 QUESTIONS_PER_SESSION = 30
 REPORTS_DIR = ROOT / "eval" / "reports"
-# The full run the starters were taken from (check rules c2).
-STARTERS_REPORT = "answers_20261212-223529_rescored-c2.json"
+# The full v1 run of the default answer prompt (a3, check rules c2) that the starters passed.
+# q33 replaced q30 there (Task 7): q30 needed a repair in that run, q33 was the next temporal
+# question to pass every check on the first pass.
+STARTERS_REPORT = "answers_20261214-204619.json"
 MAX_PROBLEMS_SHOWN = 5
 
 # The mode setting: label -> value; the value's mode for the pipeline (None = the query step's).
@@ -105,11 +107,11 @@ STARTERS = (
         "vdt co dc ck sang tk ngan hang cua nguoi khac ko",
     ),
     Starter(
-        "q30",
+        "q33",
         "temporal",
-        "Giấy tờ mở ví: trước đây và bây giờ",
-        "Hồi trước mở ví điện tử thì dùng chứng minh nhân dân cũ được không? Bây giờ người Việt"
-        " Nam cần giấy tờ tùy thân gì để mở ví?",
+        "Nghị định 52/2024 đã được sửa đổi chưa?",
+        "Nghị định 52/2024 về thanh toán không dùng tiền mặt đã có văn bản nào sửa đổi chưa? Nếu có"
+        " thì khi nào bắt đầu áp dụng?",
     ),
     Starter(
         "q41",

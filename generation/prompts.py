@@ -28,7 +28,11 @@ from typing import Any
 from langchain_core.messages import HumanMessage, SystemMessage
 
 QUERY_PROMPT_VERSION = "q1"
-ANSWER_PROMPT_VERSION = "a2"  # the default answer prompt (pipeline, demo, evaluations)
+# The default answer prompt (pipeline, demo, evaluations). a3 replaced a2 in Task 7 under a rule
+# fixed before the runs: on the full v1 run it labelled 11 of the 38 non-partial in-scope
+# answers partial against a2's 18 (9 flips to full, 2 to partial), with partial and out-of-scope
+# answers unchanged and checks within one answer (answers_20261214-204250/-204619.json).
+ANSWER_PROMPT_VERSION = "a3"
 
 GATE_REFUSAL_TEXT = (
     "Xin lỗi, câu hỏi này nằm ngoài phạm vi các văn bản pháp luật về thanh toán và ví điện tử mà"
