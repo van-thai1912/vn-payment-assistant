@@ -131,18 +131,18 @@ def test_every_evidence_phrase_is_in_a_matching_chunk():
             assert found, (question["id"], item)
 
 
-def _without_added_notes(chunk):
-    """The chunk text without its breadcrumb and the note lines the chunker adds (one per
-    amendment record, at the end)."""
-    lines = chunk["text"].split("\n")[1:]
-    added = len(chunk["amendments"])
-    return "\n".join(lines[: len(lines) - added] if added else lines)
+def _body(chunk):
+    """The chunk text without its breadcrumb, the note lines the chunker adds (one per amendment
+    record) and, for an appendix row, the legend after them."""
+    lines = chunk["text"].split("\n")
+    end = chunk.get("legend_line") or len(lines)
+    return "\n".join(lines[1 : end - len(chunk["amendments"])])
 
 
 def test_appendix_evidence_comes_from_the_body_and_fits_a_fixed_window():
     """Appendix gold is matched on its evidence phrase: the phrase must come from the appendix
-    body (fixed windows have no note lines) and be shorter than the window overlap, so that some
-    window holds it whole."""
+    body (fixed windows have no note lines), not from a legend, and be shorter than the window
+    overlap, so that some window holds it whole."""
     if not (CHUNKS_PATH.exists() and FIXED_PATH.exists()):
         pytest.skip("chunks are not built")
     with CHUNKS_PATH.open(encoding="utf-8") as fh:
@@ -163,5 +163,27 @@ def test_appendix_evidence_comes_from_the_body_and_fits_a_fixed_window():
             and c["kind"] == "appendix"
             and c["appendix"] == item["appendix"]
         ]
-        assert any(phrase in flat(_without_added_notes(c)) for c in parts), (qid, item)
+        assert any(phrase in flat(_body(c)) for c in parts), (qid, item)
         assert any(phrase in flat(w["text"]) for w in windows if matches(w, item)), (qid, item)
+
+
+def test_appendix_evidence_points_at_one_row_or_the_whole_appendix():
+    """A table appendix is chunked by row: an appendix gold's evidence must pick exactly one row
+    (a group or a type), or every row when any of them answers (the dated note line is in each)."""
+    if not CHUNKS_PATH.exists():
+        pytest.skip("chunks.jsonl is not built")
+    with CHUNKS_PATH.open(encoding="utf-8") as fh:
+        chunks = [json.loads(line) for line in fh]
+    for question in load_questions(TESTSET_PATH):
+        for item in question["gold"]:
+            if not item.get("appendix"):
+                continue
+            rows = [
+                c
+                for c in chunks
+                if c["slug"] == item["slug"]
+                and c["kind"] == "appendix"
+                and c["appendix"] == item["appendix"]
+            ]
+            hit = [c for c in rows if matches(c, item)]
+            assert len(hit) == 1 or len(hit) == len(rows), (question["id"], item)
