@@ -4,9 +4,15 @@ Usage:
     uv run python -m eval.summary eval/reports/retrieval_<ts>.json            # print all tables
     uv run python -m eval.summary eval/reports/retrieval_<ts>.json --out x.md
     uv run python -m eval.summary eval/reports/retrieval_<ts>.json --readme   # README section
+    uv run python -m eval.summary <after> --before <before>     # a change, before and after
 
 - full(): main table, bootstrap intervals, metrics by type and by document, rerank budgets,
   refusal calibration, and the best config's misses with chunk titles (from chunks.jsonl).
+- --before <report>: the same configs before and after a change (the appendix tables, Task 7), in
+  two groups from the test set: the questions with an appendix gold item, whose gold changed
+  with the chunks, and the other in-scope questions, whose gold did not. Per group and config:
+  the metrics before and after; for the appendix questions each one's gold ranks; for the others
+  the questions whose ranks moved and, for hybrid_noaccent, the paired bootstrap (after − before).
 - --readme rewrites the "Retrieval evaluation (test set v1)" section of README.md (a level-3
   heading, under the README's "## Evaluation") between the markers below (it is added before
   "## Development" the first time): the main table and
@@ -21,6 +27,9 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from eval.metrics import gold_form, mean_metrics, question_metrics
+from eval.retrieval import TESTSET_PATH, load_questions
+from eval.stats import paired_bootstrap
 from ingestion.build_index import CHUNKS_PATH, read_chunks
 from retrieval.runtime import ROOT
 
@@ -245,6 +254,108 @@ def full(report: dict[str, Any], chunks: dict[str, dict[str, Any]]) -> str:
     return "\n".join(out)
 
 
+# --- before and after a change ---------------------------------------------------------------
+
+COMPARE_METRICS = (
+    ("hit@5", "Hit@5"),
+    ("recall@5", "R@5"),
+    ("mrr@10", "MRR@10"),
+    ("ndcg@10", "nDCG@10"),
+)
+BOOTSTRAP_CONFIG = "hybrid_noaccent"
+
+
+def appendix_question_ids(questions: list[dict[str, Any]]) -> set[str]:
+    return {q["id"] for q in questions if any(gold_form(g) == "appendix" for g in q["gold"])}
+
+
+def _records(config: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    return {r["id"]: r for r in config["questions"] if r["type"] != "out_of_scope"}
+
+
+def compare_reports(
+    after: dict[str, Any], before: dict[str, Any], questions: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """Per config in both reports: metrics of the two groups before and after, the appendix
+    questions' ranks, the other questions whose ranks moved, and the bootstrap."""
+    appendix = appendix_question_ids(questions)
+    old = {c["name"]: c for c in before["configs"]}
+    out: dict[str, Any] = {"appendix_questions": sorted(appendix), "configs": []}
+    for config in after["configs"]:
+        prior = old.get(config["name"])
+        if prior is None:
+            continue
+        a, b = _records(config), _records(prior)
+        ids = [i for i in a if i in b]
+        groups = {"appendix": [i for i in ids if i in appendix]}
+        groups["other"] = [i for i in ids if i not in appendix]
+        row: dict[str, Any] = {"config": config["name"], "groups": {}}
+        for name, members in groups.items():
+            row["groups"][name] = {
+                "n": len(members),
+                "before": mean_metrics([question_metrics(b[i]["gold_ranks"]) for i in members]),
+                "after": mean_metrics([question_metrics(a[i]["gold_ranks"]) for i in members]),
+            }
+        row["appendix_ranks"] = {
+            i: {"before": b[i]["gold_ranks"], "after": a[i]["gold_ranks"]}
+            for i in groups["appendix"]
+        }
+        row["other_moved"] = {
+            i: {"before": b[i]["gold_ranks"], "after": a[i]["gold_ranks"]}
+            for i in groups["other"]
+            if b[i]["gold_ranks"] != a[i]["gold_ranks"]
+        }
+        if config["name"] == BOOTSTRAP_CONFIG and groups["other"]:
+            row["bootstrap_other"] = {
+                metric: paired_bootstrap(
+                    [question_metrics(a[i]["gold_ranks"])[metric] for i in groups["other"]],
+                    [question_metrics(b[i]["gold_ranks"])[metric] for i in groups["other"]],
+                )
+                for metric in ("recall@5", "mrr@10")
+            }
+        out["configs"].append(row)
+    return out
+
+
+def comparison_text(result: dict[str, Any], names: tuple[str, str]) -> str:
+    """Markdown tables of compare_reports(): (after, before) report names."""
+    lines = [
+        f"Before: `{names[1]}`; after: `{names[0]}`. Appendix questions (gold changed with the"
+        f" chunks): {', '.join(result['appendix_questions'])}.",
+        "",
+    ]
+    for group, title in (("appendix", "appendix questions"), ("other", "other in-scope questions")):
+        n = next((r["groups"][group]["n"] for r in result["configs"]), 0)
+        head = ["config"] + [f"{label} before → after" for _, label in COMPARE_METRICS]
+        rows = []
+        for r in result["configs"]:
+            g = r["groups"][group]
+            cells = [
+                f"{_f(g['before'].get(m))} → {_f(g['after'].get(m))}" for m, _ in COMPARE_METRICS
+            ]
+            rows.append([f"`{r['config']}`", *cells])
+        lines += [f"**{title.capitalize()} ({n})**", "", *_table(head, rows), ""]
+    best = next((r for r in result["configs"] if r["config"] == BOOTSTRAP_CONFIG), None)
+    if best is not None:
+        title = f"Gold ranks of the appendix questions, `{BOOTSTRAP_CONFIG}` (before → after):"
+        lines += [title, ""]
+        for qid, ranks in best["appendix_ranks"].items():
+            lines.append(f"- {qid}: {ranks['before']} → {ranks['after']}")
+        lines.append("")
+        moved = best["other_moved"]
+        lines.append(
+            f"Other questions whose gold ranks moved, `{BOOTSTRAP_CONFIG}`: "
+            + (", ".join(f"{i} {m['before']} → {m['after']}" for i, m in moved.items()) or "none")
+            + "."
+        )
+        for metric, b in (best.get("bootstrap_other") or {}).items():
+            lines.append(
+                f"- paired bootstrap on the other questions, {metric} after − before:"
+                f" {b['diff']:+.3f} [{b['ci95'][0]:+.3f}, {b['ci95'][1]:+.3f}] (n {b['n']})"
+            )
+    return "\n".join(lines)
+
+
 def update_readme(
     section: str, path: Path = README_PATH, start: str = START, end: str = END
 ) -> None:
@@ -272,9 +383,21 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, default=None, help="write the tables to this file")
     parser.add_argument("--readme", action="store_true", help="rewrite the README section")
     parser.add_argument("--chunks", type=Path, default=CHUNKS_PATH)
+    parser.add_argument("--before", type=Path, default=None, help="the report before a change")
+    parser.add_argument("--testset", type=Path, default=TESTSET_PATH)
     args = parser.parse_args(argv)
 
     report = json.loads(args.report.read_text(encoding="utf-8"))
+    if args.before:
+        before = json.loads(args.before.read_text(encoding="utf-8"))
+        result = compare_reports(report, before, load_questions(args.testset))
+        text = comparison_text(result, (args.report.name, args.before.name))
+        if args.out:
+            args.out.write_text(text + "\n", encoding="utf-8", newline="\n")
+            print(f"wrote {args.out}")
+        else:
+            print(text)
+        return 0
     if args.readme:
         update_readme(readme_section(report, args.report.name))
         print(f"updated {README_PATH.name}")
