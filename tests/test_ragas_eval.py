@@ -19,6 +19,7 @@ from eval.ragas_eval import (
     score_one,
     score_records,
     summarize_scores,
+    user_input,
 )
 from generation.fakes import FakeJSONChatModel
 from generation.usage import UsageRecorder
@@ -176,3 +177,13 @@ def test_references_and_preflight(tmp_path):
     dry = {"dry_run": True, "estimate_full_run": {"mean_cost_per_question_usd": 0.01}}
     (tmp_path / "ragas_20261212-230000.json").write_text(json.dumps(dry), encoding="utf-8")
     assert preflight_estimate(42, tmp_path)["estimated_cost_usd"] == 0.42
+
+
+def test_user_input_is_the_restored_query_when_it_differs():
+    typed = {**record("a"), "question": "mot thang toi da bao nhieu",
+             "query": {"query": "Một tháng tối đa bao nhiêu?"}}  # fmt: skip
+    assert user_input(typed) == ("Một tháng tối đa bao nhiêu?", "restored_query")
+    assert sample_inputs(typed, "ref")["user_input"] == "Một tháng tối đa bao nhiêu?"
+    same = {**record("b"), "query": {"query": record("b")["question"]}}
+    assert user_input(same) == (same["question"], "question")
+    assert user_input(record("c")) == (record("c")["question"], "question")  # no query step

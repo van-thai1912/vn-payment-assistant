@@ -17,9 +17,13 @@ Metrics (ragas.metrics.collections, with RAGAS's own English prompts, not transl
 - context_precision_with_reference: user_input, reference, retrieved_contexts;
 - context_recall: user_input, retrieved_contexts, reference;
 - factual_correctness (F1): response, reference.
-Inputs per question: user_input = the question as typed; response = the answer without its [n]
-markers; retrieved_contexts = the 8 chunks as the model saw them; reference = gold_answer from the
-test set (its sha256 is checked against the answers report).
+Inputs per question:
+- user_input: the query step's restored query when it differs from the question as typed (a
+  question typed without diacritics or with abbreviations), else the question as typed. Each
+  scored row records which one was used (user_input_source).
+- response: the answer without its [n] markers.
+- retrieved_contexts: the 8 chunks as the model saw them.
+- reference: gold_answer from the test set (its sha256 is checked against the answers report).
 
 Caveats, written into the report: the prompts are English while the questions, answers, contexts
 and references are Vietnamese; the judge is the same model as the generator (Haiku judging Haiku),
@@ -27,7 +31,9 @@ so its scores may favour the answers. Calibrating the judge against Sonnet comes
 
 Cost: the dry run writes estimate_full_run (its mean cost per question × the in-scope questions of
 the report). A larger run starts only when that estimate is within --max-cost (default $1), and it
-stops starting questions once its spend passes the cap. RAGAS telemetry is turned off.
+stops starting questions once its spend passes the cap. --estimate-from <ragas report> takes the
+estimate from that report's mean cost per question instead (the held-out test set v2 has no dry
+run). RAGAS telemetry is turned off.
 
 Output: eval/reports/ragas_{timestamp}.json.
 """
@@ -96,7 +102,8 @@ FALLBACK_COST_PER_QUESTION = 0.02  # used only when no RAGAS dry run exists yet
 CAVEATS = [
     "RAGAS's built-in English prompts were kept: the questions, answers, contexts and references"
     " are Vietnamese, so the judge reads across languages, and response relevancy compares bge-m3"
-    " embeddings of questions the judge writes from the answer with the question as typed.",
+    " embeddings of questions the judge writes from the answer with the question as asked (the"
+    " restored query when the user typed without diacritics).",
     "The judge (Claude Haiku 5.5) is the same model as the generator, so its scores may favour the"
     " answers. Calibrating the judge against Claude Sonnet 5.5 comes in a later phase.",
 ]
@@ -202,10 +209,19 @@ def build_metrics(
 # --- inputs and scoring -----------------------------------------------------------------------
 
 
+def user_input(record: dict[str, Any]) -> tuple[str, str]:
+    """(text, source): the restored query when it differs from the question as typed."""
+    restored = ((record.get("query") or {}).get("query") or "").strip()
+    if restored and restored != record["question"].strip():
+        return restored, "restored_query"
+    return record["question"], "question"
+
+
 def sample_inputs(record: dict[str, Any], reference: str) -> dict[str, Any]:
     """RAGAS inputs from an answers-report record and the question's gold_answer."""
+    text, _ = user_input(record)
     return {
-        "user_input": record["question"],
+        "user_input": text,
         "response": strip_markers(record["answer"]),
         "retrieved_contexts": [c["text"] for c in record["context"]],
         "reference": reference,
@@ -279,6 +295,7 @@ async def score_records(
                 "type": record["type"],
                 "status": record["status"],
                 "answerability": record["answerability"],
+                "user_input_source": user_input(record)[1],
                 "scores": scores,
                 "seconds": round(time.perf_counter() - started, 1),
                 "usage": child.summary(),
@@ -348,7 +365,15 @@ def latest_dry_run(reports_dir: Path) -> dict[str, Any] | None:
     return None
 
 
-def preflight_estimate(n: int, reports_dir: Path) -> dict[str, Any]:
+def preflight_estimate(n: int, reports_dir: Path, source: Path | None = None) -> dict[str, Any]:
+    """The estimated cost of n questions: the mean cost per question of `source` (any RAGAS
+    report) when given, else of the latest dry run, else a fallback."""
+    if source is not None:
+        report = json.loads(Path(source).read_text(encoding="utf-8"))
+        per = report["scores"]["cost"]["mean_per_question_usd"]
+        return {"questions": n, "estimated_cost_usd": round(per * n, 4),
+                "basis": f"mean cost per question of {Path(source).name}",
+                "source": Path(source).name, "per_question_usd": per}  # fmt: skip
     dry = latest_dry_run(reports_dir)
     if dry is None:
         per, basis = FALLBACK_COST_PER_QUESTION, "no RAGAS dry run yet"
@@ -375,6 +400,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--full", action="store_true", help="every in-scope question")
     parser.add_argument("--concurrency", type=int, default=4)
     parser.add_argument("--max-cost", type=float, default=DEFAULT_MAX_COST)
+    parser.add_argument(
+        "--estimate-from",
+        type=Path,
+        default=None,
+        help="estimate the cost from this RAGAS report (no dry run, e.g. on test set v2)",
+    )
     parser.add_argument("--device", default="auto")
     parser.add_argument("--reports-dir", type=Path, default=REPORTS_DIR)
     args = parser.parse_args(argv)
@@ -393,8 +424,9 @@ def main(argv: list[str] | None = None) -> int:
     else:
         records = typed_sample(candidates, DRY_RUN_TYPES)
         selection = "dry run: the first " + ", ".join(DRY_RUN_TYPES) + " question"
+    pre = None
     if not dry_run:
-        pre = preflight_estimate(len(records), args.reports_dir)
+        pre = preflight_estimate(len(records), args.reports_dir, args.estimate_from)
         print(
             f"estimate: ${pre['estimated_cost_usd']} for {len(records)} questions ({pre['basis']})"
         )
@@ -447,7 +479,8 @@ def main(argv: list[str] | None = None) -> int:
             "metrics": list(METRICS),
             "metric_api": "ragas.metrics.collections (ascore), RAGAS's own English prompts",
             "inputs": {
-                "user_input": "the question as typed",
+                "user_input": "the restored query when it differs from the question as typed,"
+                " else the question as typed (user_input_source per question)",
                 "response": "the answer without its [n] markers",
                 "retrieved_contexts": "the 8 chunks as the model saw them",
                 "reference": "gold_answer",
@@ -457,6 +490,11 @@ def main(argv: list[str] | None = None) -> int:
             "limiter": LIMITER.report(),
         },
         "caveats": CAVEATS,
+        "preflight_estimate": pre,
+        "user_input_sources": {
+            source: sum(1 for r in rows if r.get("user_input_source") == source)
+            for source in ("restored_query", "question")
+        },
         "versions": package_versions((*PACKAGES, *LLM_PACKAGES)),
         "usage": recorder.summary(),
         "scores": summary,
