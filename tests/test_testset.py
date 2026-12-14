@@ -4,12 +4,26 @@ from collections import Counter
 import pytest
 
 from eval.metrics import flat, matches
-from eval.retrieval import QUESTION_TYPES, TESTSET_PATH, load_questions, validate_question
+from eval.retrieval import (
+    QUESTION_TYPES,
+    TESTSET_PATH,
+    TESTSET_V2_PATH,
+    load_questions,
+    validate_question,
+)
 from eval.review import coverage
 from ingestion.build_index import CHUNKS_PATH
 from ingestion.chunking_baseline import OVERLAP
 
 FIXED_PATH = CHUNKS_PATH.with_name("chunks_fixed.jsonl")
+TESTSETS = [TESTSET_PATH, TESTSET_V2_PATH]
+TESTSET_IDS = ["v1", "v2"]
+
+
+def questions_of(path):
+    if not path.exists():
+        pytest.skip(f"{path.name} is missing")
+    return load_questions(path)
 
 
 def test_test_set_loads():
@@ -81,13 +95,14 @@ def test_review_flags_and_evidence():
     assert validate_question({**GOOD, "gold": empty})
 
 
+@pytest.mark.parametrize("testset", TESTSETS, ids=TESTSET_IDS)
 @pytest.mark.parametrize("path", [CHUNKS_PATH, FIXED_PATH], ids=["structured", "fixed"])
-def test_every_gold_item_matches_a_chunk(path):
+def test_every_gold_item_matches_a_chunk(path, testset):
     if not path.exists():
         pytest.skip(f"{path.name} is not built")
     with path.open(encoding="utf-8") as fh:
         chunks = [json.loads(line) for line in fh]
-    for question in load_questions(TESTSET_PATH):
+    for question in questions_of(testset):
         for item in question["gold"]:
             assert any(matches(c, item) for c in chunks), (question["id"], item)
 
@@ -118,13 +133,14 @@ def test_test_set_v1_composition_and_coverage():
         assert all(g.get("evidence") for g in q["gold"]), q["id"]
 
 
-def test_every_evidence_phrase_is_in_a_matching_chunk():
+@pytest.mark.parametrize("testset", TESTSETS, ids=TESTSET_IDS)
+def test_every_evidence_phrase_is_in_a_matching_chunk(testset):
     if not CHUNKS_PATH.exists():
         pytest.skip("chunks.jsonl is not built")
     with CHUNKS_PATH.open(encoding="utf-8") as fh:
         chunks = [json.loads(line) for line in fh]
     flat = {c["chunk_id"]: " ".join(c["text"].split()) for c in chunks}
-    for question in load_questions(TESTSET_PATH):
+    for question in questions_of(testset):
         for item in question["gold"]:
             phrase = " ".join(item["evidence"].split())
             found = [c for c in chunks if matches(c, item) and phrase in flat[c["chunk_id"]]]
@@ -139,7 +155,8 @@ def _body(chunk):
     return "\n".join(lines[1 : end - len(chunk["amendments"])])
 
 
-def test_appendix_evidence_comes_from_the_body_and_fits_a_fixed_window():
+@pytest.mark.parametrize("testset", TESTSETS, ids=TESTSET_IDS)
+def test_appendix_evidence_comes_from_the_body_and_fits_a_fixed_window(testset):
     """Appendix gold is matched on its evidence phrase: the phrase must come from the appendix
     body (fixed windows have no note lines), not from a legend, and be shorter than the window
     overlap, so that some window holds it whole."""
@@ -149,9 +166,7 @@ def test_appendix_evidence_comes_from_the_body_and_fits_a_fixed_window():
         chunks = [json.loads(line) for line in fh]
     with FIXED_PATH.open(encoding="utf-8") as fh:
         windows = [json.loads(line) for line in fh]
-    items = [
-        (q["id"], g) for q in load_questions(TESTSET_PATH) for g in q["gold"] if g.get("appendix")
-    ]
+    items = [(q["id"], g) for q in questions_of(testset) for g in q["gold"] if g.get("appendix")]
     assert items
     for qid, item in items:
         phrase = flat(item["evidence"])
@@ -167,14 +182,15 @@ def test_appendix_evidence_comes_from_the_body_and_fits_a_fixed_window():
         assert any(phrase in flat(w["text"]) for w in windows if matches(w, item)), (qid, item)
 
 
-def test_appendix_evidence_points_at_one_row_or_the_whole_appendix():
+@pytest.mark.parametrize("testset", TESTSETS, ids=TESTSET_IDS)
+def test_appendix_evidence_points_at_one_row_or_the_whole_appendix(testset):
     """A table appendix is chunked by row: an appendix gold's evidence must pick exactly one row
     (a group or a type), or every row when any of them answers (the dated note line is in each)."""
     if not CHUNKS_PATH.exists():
         pytest.skip("chunks.jsonl is not built")
     with CHUNKS_PATH.open(encoding="utf-8") as fh:
         chunks = [json.loads(line) for line in fh]
-    for question in load_questions(TESTSET_PATH):
+    for question in questions_of(testset):
         for item in question["gold"]:
             if not item.get("appendix"):
                 continue
@@ -187,3 +203,41 @@ def test_appendix_evidence_points_at_one_row_or_the_whole_appendix():
             ]
             hit = [c for c in rows if matches(c, item)]
             assert len(hit) == 1 or len(hit) == len(rows), (question["id"], item)
+
+
+# --- test set v2 (held out) -------------------------------------------------------------------
+
+
+def test_test_set_v2_composition_and_coverage():
+    questions = questions_of(TESTSET_V2_PATH)
+    assert len(questions) == 20
+    assert Counter(q["type"] for q in questions) == {
+        "lookup": 5,
+        "multi_hop": 3,
+        "temporal": 3,
+        "false_premise": 2,
+        "no_diacritics": 2,
+        "partial": 2,
+        "out_of_scope": 3,
+    }
+    assert all(q["source"] == "drafted-v2" and q["id"].startswith("v2-") for q in questions)
+    assert coverage(questions)["appendix_questions"] >= 5
+    for q in questions:
+        if q["mode"] == "all":  # before/after questions cite the original and the VBHN
+            assert {g["slug"] for g in q["gold"]} >= {"40-2024-tt-nhnn-goc", "40-2024-tt-nhnn-vbhn"}
+        assert all(g.get("evidence") for g in q["gold"]), q["id"]
+
+
+def _norm(text):
+    return " ".join(text.lower().split()).strip(" ?.!")
+
+
+def test_v2_repeats_no_v1_question():
+    v1 = load_questions(TESTSET_PATH)
+    seen = {_norm(q["question"]) for q in v1} | {
+        _norm(q["question_accented"]) for q in v1 if q.get("question_accented")
+    }
+    for q in questions_of(TESTSET_V2_PATH):
+        assert _norm(q["question"]) not in seen, q["id"]
+        assert not q.get("question_accented") or _norm(q["question_accented"]) not in seen
+    assert not {q["id"] for q in v1} & {q["id"] for q in questions_of(TESTSET_V2_PATH)}

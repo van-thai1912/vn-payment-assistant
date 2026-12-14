@@ -86,6 +86,9 @@ from retrieval.runtime import (
 from retrieval.text_norm import has_diacritics, nfc
 
 TESTSET_PATH = ROOT / "eval" / "testset" / "questions.jsonl"
+# Test set v2 (Task 7): held out. Written and verified before any result on it existed; each
+# config runs on it once, and nothing is changed because of a result on it.
+TESTSET_V2_PATH = ROOT / "eval" / "testset" / "questions_v2.jsonl"
 REPORTS_DIR = ROOT / "eval" / "reports"
 QUESTION_TYPES = (
     "lookup",
@@ -101,7 +104,7 @@ QUESTION_FIELDS = ("id", "question", "type", "mode", "gold", "gold_answer", "ver
 # Optional: question_accented (required for no_diacritics: the same question with diacritics, the
 # upper bound of a diacritics-restoring step), needs_attention and attention_note (review flags),
 # and "evidence" on a gold item (a phrase copied from the unit's text, where the answer is).
-SOURCES = ("seed", "drafted")
+SOURCES = ("seed", "drafted", "drafted-v2")
 STAGES = ("embed", "dense", "bm25", "fusion", "rerank", "total")
 WARMUP_TEXT = "khởi động mô hình"
 
