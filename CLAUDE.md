@@ -35,7 +35,7 @@ Qdrant/Milvus, fine-tuning, vLLM. Do not add them early, not even as stubs.
 - Embeddings: BAAI/bge-m3, also used as the RAGAS embedding model (no paid embedding API).
   Reranker: BAAI/bge-reranker-v2-m3. Must run on CPU; GPU optional
 - FAISS (faiss-cpu); BM25 (rank-bm25) on syllables plus syllable bigrams; pyvi word
-  segmentation was tested and dropped (R@5 0.54 vs 0.65 on test set v1, commit 20a4499)
+  segmentation was tested and dropped (R@5 0.54 vs 0.65 on test set v1, commit f1fd471)
 - PDF: PyMuPDF. DOCX: python-docx. Config: pydantic-settings. UI: Chainlit 2.12 (it sends no
   telemetry; a uv constraint keeps opentelemetry-sdk below 1.46, which traceloop-sdk 0.64 needs)
 - Check rules: generation.answer.CHECKS_VERSION. c2 (Task 6) exempts from the marker rule a

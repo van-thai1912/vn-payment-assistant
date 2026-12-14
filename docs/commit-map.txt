@@ -1,0 +1,86 @@
+# Commit hashes before and after the history rewrite of 2026-12-14, made before publication
+# with git filter-repo: every author and committer became Pham Van Thai <vathpham@gmail.com>;
+# the file contents did not change. The reports in eval/reports/ (their "git" field) name the
+# old hashes. Oldest first.
+#
+# old     new      subject
+6ad7a06  a972204  chore: scaffold uv project, phase-1 folders and tooling config
+faa2809  f1dd72d  docs: allow congbaocdn.chinhphu.vn, the Cong bao file host
+00ccdab  f844790  feat: add document metadata register and schema validation
+2175ee5  6777790  feat: add downloader for official legal texts
+3faff60  8834970  feat: add PDF/DOCX text extraction with footnote markers
+0395ab9  8358ba2  chore: add raw legal documents with sha256 checksums
+cd6f2cc  a7959bb  fix: split comma-joined footnote references such as "1,2"
+2ea462f  6277a8c  chore: record staged effective dates and Cong bao issues in metadata
+5df419c  45b405e  fix: point to metadata notes when a document has no source_url
+55ff8f2  f49b262  fix: make the repeated header/footer report order stable across runs
+00e470e  24e7778  chore: register Nghị định 436/2026/NĐ-CP amending 52/2024/NĐ-CP
+2f80eb2  b149590  docs: add Environment section and split lint commands
+329297a  6f3bf56  feat: require base_effective_date for consolidated texts
+19ef42e  7b8dbad  feat: separate footnote areas by layout and drop signature stamps in extract
+4dff817  4a5d5e5  feat: add legal structure parser for articles, clauses, footnotes and appendices
+9cd8be9  8c29769  fix: join wrapped lines that PyMuPDF puts in separate blocks
+9d27336  3168436  feat: build article, clause, appendix and note chunks with amendment notes
+74b7705  f8eefb7  docs: document the extract format and the parse and chunk commands
+fd39ab1  95ea925  chore: add retrieval dependencies and ignore index and Kaggle folders
+21ce771  6af4392  feat: add index text normalization and BM25 tokenizers
+21c7c1b  5f22dfe  feat: add cached bge-m3 embedder, lazy cross-encoder reranker and runtime info
+e58d93d  2529f0b  feat: add FAISS/LlamaIndex and BM25 indexes and the hybrid retriever
+b01a161  d8e8e32  feat: add search CLI with live and staged timing
+a64679f  b582f2d  feat: add fixed-size baseline chunker for the chunking ablation
+871ed26  075f81f  feat: add retrieval evaluation harness and 12 seed questions
+c820bcb  65ab543  feat: add reusable Kaggle job with dataset staging and install checks
+92e6283  59a690d  fix: count embedding-cache coverage per chunk in the install check
+41427a9  d76d0ca  feat: record total and available system memory in search reports
+a2a8321  5f90300  docs: add index, search, eval and Kaggle commands
+7419051  59f9fbd  chore: add seed retrieval eval (Kaggle T4) and laptop staged search reports
+00a0207  fa7bf3c  fix: record the repeal of 41/2025 Điều 16–18 by 22/2026/TT-NHNN
+6a38fb0  d62fb0f  feat: test set fields for partial answers, accented forms and review flags
+f65c3d6  3bea21a  feat: hybrid_noaccent config: accent-free BM25 routing without the reranker
+25ac60a  9dde41a  feat: review tools for the test set (coverage, flags, review CSV, verdicts)
+1c193f0  cb7c304  test: draft test set v1 (50 questions), pre-review run and review CSV
+7e66f80  6438730  fix: date TT 77/2025 Điều 3 and Điều 10 changes by the application dates quoted
+1e42bf9  9639749  fix: match appendix gold on its evidence phrase
+2993479  9ae4bd8  test: apply the test set v1 review (48 ok, 2 fixed, 0 dropped)
+1e2f47e  c31763a  feat: rerank only the top N fused candidates, with an optional max_length
+ac693f2  433687d  feat: paired bootstrap, refusal calibration and misses (eval/stats.py)
+e5b0494  283ded2  feat: eval configs for rerank budgets and the accented oracle; report analysis
+0b31c88  ba7392e  feat: markdown summary of a retrieval report (eval/summary.py)
+3df626f  8710380  chore: laptop CPU rerank-budget measurements (top 10 at max_length 1024 and 512)
+20a4499  f1fd471  fix: the chunker tolerates footnotes without a source provision
+141865f  7bb68a2  docs: CLAUDE.md commands and data rules for Task 4
+4d9db7e  6d6e756  chore: test set v1 retrieval eval (Kaggle T4)
+d888645  399cdbe  docs: README retrieval evaluation (test set v1)
+c485c50  9b8c30e  chore: drop pyvi; BM25 runs on syllables plus syllable bigrams only
+5d57f45  23c67be  chore: add langchain-anthropic, langchain-openai and ragas; LLM settings
+b9791f3  2c57cb4  feat: model factory, usage ledger and request limiter
+a4d3dae  35b3475  feat: prompts and the query step with a sqlite cache
+2a8a90d  a4579da  feat: rule-based citation and number checks
+09bdafa  1fc005a  feat: answer step with gate, checks, one repair call, and a CLI
+e6644bf  102313a  feat: answer evaluation and gate calibration scripts
+79ad198  8db2a9e  feat: RAGAS evaluation of saved answers through the model factory
+59bc5c9  490c526  feat: calibrate the gate at a dense top-1 cosine of 0.579 (test set v1)
+230e4a0  9227575  fix: answerability rules in the answer prompt (a2)
+2767980  1acc721  chore: answer eval on test set v1 (prompt a2, effort medium)
+a9f79af  e66f125  fix: a broken repair output no longer replaces the first answer
+ae678b2  0dc12cc  chore: rescored answer eval and RAGAS runs on test set v1
+330e1b2  347f78a  feat: markdown summary of the answer and RAGAS reports for the README
+0865baa  9384620  docs: answers, answer evaluation (test set v1) and Task 5 commands
+c78870e  b621a9c  fix: rescoring keeps the document labels of the source list
+f52812f  52aedcf  feat: check rules c2: no [n] needed for numbers from the question or today's date
+2ee85c3  568997f  feat: versioned rescore files that never overwrite a report
+2556953  40bd045  chore: rescore test set v1 with check rules c2
+1ca72d5  f8f979d  feat: progress events and a read-only query cache for the demo
+6527503  be84e53  chore: add chainlit 2.12.0 for the demo
+62744d2  353f0ce  fix: keep opentelemetry-sdk below 1.46 so that chainlit imports
+966829c  c4e35f5  feat: Chainlit demo with progress steps, checked sources and a spend guard
+f794c87  e639d91  chore: demo check report for the five starters
+4f99b41  9a279c2  chore: add playwright as a dev dependency for the demo GIF
+e9959c6  5db1cd5  fix: the demo's side panel shows the latest answer's sources under its own title
+1216142  70911ae  feat: scripts/record_demo.py records docs/demo.gif with Playwright
+316d4f4  a15cfc0  docs: demo GIF of the five starters
+7973667  de5a702  feat: README evaluation sections name the check rules and what RAGAS scored
+31b4df2  3c54edc  docs: README for the public repo
+53bd8bc  bb656ca  chore: publishing prep: MIT license, no company name or local path in CLAUDE.md
+6f19fe5  0700ad2  fix: the welcome message gives effective dates and TT 77/2025's application dates
+49a68c2  cd93aea  docs: re-record the demo GIF with the corrected welcome message

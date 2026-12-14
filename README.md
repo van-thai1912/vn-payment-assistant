@@ -212,6 +212,10 @@ with gold provisions, checked by hand. 42 are in scope (lookup, multi-hop, tempo
 premise, no diacritics, partial) and 8 out of scope (6 near-domain, 2 off-domain). Retrieval ran
 on a Kaggle T4; the answers ran on a laptop CPU with the Anthropic API.
 
+Each report in `eval/reports/` records the commit it ran on (its `git` field). Those hashes
+predate publication: the history was rewritten before the first push to set the commit author,
+and `docs/commit-map.txt` maps each old hash to the published one.
+
 Caveats:
 
 - **The test set is small.** One question moves an in-scope metric by 0.024, and the bootstrap
