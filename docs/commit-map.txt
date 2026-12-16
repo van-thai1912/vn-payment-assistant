@@ -1,7 +1,9 @@
 # Commit hashes before and after the history rewrite of 2026-12-14, made before publication
 # with git filter-repo: every author and committer became Pham Van Thai <vathpham@gmail.com>;
-# the file contents did not change. The reports in eval/reports/ (their "git" field) name the
-# old hashes. Oldest first.
+# the file contents did not change. Only the 20 reports in eval/reports/ timestamped up to
+# 2026-12-14 15:56 (the last is demo_gif_20261214-155610.json) name old hashes in their "git"
+# field; later reports, including those behind the README's Key results, carry published
+# hashes. Oldest first.
 #
 # old     new      subject
 6ad7a06  a972204  chore: scaffold uv project, phase-1 folders and tooling config
