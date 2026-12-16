@@ -54,7 +54,6 @@ Metrics:
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import sys
 import time
@@ -65,16 +64,22 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+from eval.agent_metrics import agent_metrics, expected_route
 from eval.metrics import gold_ranks, percentile
 from eval.retrieval import (
     QUESTION_TYPES,
     TESTSET_PATH,
     add_end_of_phase,
+    add_testset_args,
     dump_report,
-    load_for_run,
+    load_testsets,
+    testset_paths,
+    testset_record,
 )
 from generation.answer import (
     CHECKS_VERSION,
+    DEFAULT_PIPELINE,
+    PIPELINES,
     AnswerOutput,
     AnswerPipeline,
     AnswerResult,
@@ -84,12 +89,15 @@ from generation.answer import (
     context_from_entries,
     load_pipeline,
     settle,
+    tool_sources,
 )
 from generation.llm import LIMITER, LLM_PACKAGES, model_info
 from generation.prompts import (
-    ANSWER_PROMPT_VERSION,
     ANSWER_PROMPT_VERSIONS,
+    GRADE_PROMPT_VERSION,
     QUERY_PROMPT_VERSION,
+    UNDERSTAND_PROMPT_VERSION,
+    agent_prompt_hash,
     prompt_hash,
 )
 from generation.settings import get_settings
@@ -121,6 +129,33 @@ def typed_sample(
     return sorted(picked, key=lambda q: questions.index(q))
 
 
+AGENT_DRY_RUN = (
+    "agent dry run: the first " + ", ".join(DRY_RUN_TYPES) + " question, the first check_limit"
+    " and calc_installment question, and the first multi_hop question with Phụ lục 02/04 gold"
+)
+
+
+def _appendix_hop(q: dict[str, Any]) -> bool:
+    return q["type"] == "multi_hop" and any(
+        str(g.get("appendix")) in ("02", "04") for g in q["gold"]
+    )
+
+
+def agent_sample(questions: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The agent's dry run (AGENT_DRY_RUN): the classic typed sample plus one question for each
+    of the tool routes and the appendix second hop, in test-set order."""
+    picked = typed_sample(questions)
+    for test in (
+        lambda q: q.get("expected_tool") == "check_limit",
+        lambda q: q.get("expected_tool") == "calc_installment",
+        _appendix_hop,
+    ):
+        first = next((q for q in questions if test(q) and q not in picked), None)
+        if first is not None:
+            picked.append(first)
+    return sorted(picked, key=lambda q: questions.index(q))
+
+
 def expected_answerability(qtype: str) -> str:
     return EXPECTED_ANSWERABILITY.get(qtype, "full")
 
@@ -128,9 +163,29 @@ def expected_answerability(qtype: str) -> str:
 # --- records ----------------------------------------------------------------------------------
 
 
+LABEL_FIELDS = ("focus", "expected_tool", "expected_args", "expected_result")
+
+
+def staged_ranks(result: AnswerResult, gold: list[dict[str, Any]]) -> dict[str, Any]:
+    """Gold ranks in the context: the classic 8 chunks (k=8); for the agent, the whole context and
+    its first retrieved_k (retrieval) and after_links_k (after the link following) entries."""
+    if not gold:
+        return {"context_gold_ranks": []}
+    if result.pipeline != "agent":
+        return {"context_gold_ranks": gold_ranks(result.context, gold, k=CONTEXT_K)}
+    context = result.context
+    corrective = result.corrective or {}
+    retrieved = result.retrieved_k or 0
+    links = corrective.get("after_links_k", retrieved)
+    return {
+        "context_gold_ranks": gold_ranks(context, gold, k=len(context)),
+        "retrieval_gold_ranks": gold_ranks(context[:retrieved], gold, k=retrieved),
+        "links_gold_ranks": gold_ranks(context[:links], gold, k=links),
+    }
+
+
 def to_record(q: dict[str, Any], result: AnswerResult) -> dict[str, Any]:
     gold = [{k: v for k, v in g.items() if k != "evidence"} for g in q["gold"]]
-    ranks = gold_ranks(result.context, q["gold"], k=CONTEXT_K) if q["gold"] else []
     record = {
         "id": q["id"],
         "type": q["type"],
@@ -138,7 +193,8 @@ def to_record(q: dict[str, Any], result: AnswerResult) -> dict[str, Any]:
         "question": q["question"],
         "question_accented": q.get("question_accented"),
         "gold": gold,
-        "context_gold_ranks": ranks,
+        **staged_ranks(result, q["gold"]),
+        **{key: q[key] for key in LABEL_FIELDS if key in q},
         "mode_predicted": result.query.get("mode"),
         **result.to_dict(),
     }
@@ -225,12 +281,19 @@ def query_metrics(records: Sequence[dict[str, Any]]) -> dict[str, Any]:
 
 
 def refusal_metrics(records: Sequence[dict[str, Any]]) -> dict[str, Any]:
+    """Out-of-scope questions refused by the gate, the model or either; for the agent also by the
+    route (the out_of_scope route: no gate decision, no answer call)."""
     oos = [r for r in records if r["type"] == "out_of_scope"]
     inside = [r for r in records if r["type"] != "out_of_scope"]
     partial = [r for r in records if r["type"] == "partial"]
-    by_gate = [r["id"] for r in oos if r["gate"]["would_refuse"]]
-    by_model = [r["id"] for r in oos if r["answerability"] == "none"]
-    either = sorted(set(by_gate) | set(by_model), key=[r["id"] for r in oos].index)
+    by_route = [r["id"] for r in oos if r["status"] == "refused_by_route"]
+    by_gate = [
+        r["id"] for r in oos if r["gate"].get("would_refuse") and r["gate"].get("route_gated", True)
+    ]
+    by_model = [
+        r["id"] for r in oos if r["answerability"] == "none" and r["status"] != "refused_by_route"
+    ]
+    either = sorted(set(by_route) | set(by_gate) | set(by_model), key=[r["id"] for r in oos].index)
     answered = [r for r in inside if r["answerability"] in ("full", "partial")]
     by_type: dict[str, dict[str, int]] = {}
     for r in records:
@@ -240,10 +303,12 @@ def refusal_metrics(records: Sequence[dict[str, Any]]) -> dict[str, Any]:
     return {
         "out_of_scope": {
             "questions": len(oos),
+            "refused_by_route": len(by_route),
             "refused_by_gate": len(by_gate),
             "refused_by_model": len(by_model),
             "refused_by_either": len(either),
             "accepted_ids": [r["id"] for r in oos if r["id"] not in either],
+            "route_ids": by_route,
             "gate_ids": by_gate,
             "model_ids": by_model,
         },
@@ -252,7 +317,12 @@ def refusal_metrics(records: Sequence[dict[str, Any]]) -> dict[str, Any]:
             "answered": len(answered),
             "rate": _rate(len(answered), len(inside)),
             "refused_ids": [r["id"] for r in inside if r not in answered],
-            "gate_would_refuse_ids": [r["id"] for r in inside if r["gate"]["would_refuse"]],
+            "route_refused_ids": [r["id"] for r in inside if r["status"] == "refused_by_route"],
+            "gate_would_refuse_ids": [
+                r["id"]
+                for r in inside
+                if r["gate"].get("would_refuse") and r["gate"].get("route_gated", True)
+            ],
         },
         "partial": {
             "questions": len(partial),
@@ -358,6 +428,18 @@ def latency_metrics(records: Sequence[dict[str, Any]]) -> dict[str, Any]:
             "p50": percentile(answer_step, 50),
             "p95": percentile(answer_step, 95),
         }
+    # the whole question without the query step, whose cache state differs between runs
+    minus = [
+        r["timings_ms"]["total"] - r["timings_ms"].get("query", 0.0)
+        for r in records
+        if "total" in r["timings_ms"]
+    ]
+    if minus:
+        out["total_minus_query"] = {
+            "n": len(minus),
+            "p50": percentile(minus, 50),
+            "p95": percentile(minus, 95),
+        }
     return out
 
 
@@ -379,8 +461,8 @@ def cost_metrics(records: Sequence[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-def all_metrics(records: Sequence[dict[str, Any]]) -> dict[str, Any]:
-    return {
+def all_metrics(records: Sequence[dict[str, Any]], run_day: str | None = None) -> dict[str, Any]:
+    out = {
         "query_step": query_metrics(records),
         "refusals": refusal_metrics(records),
         "citations_first_pass": citation_metrics(records, "first"),
@@ -389,17 +471,44 @@ def all_metrics(records: Sequence[dict[str, Any]]) -> dict[str, Any]:
         "latency_ms": latency_metrics(records),
         "cost": cost_metrics(records),
     }
+    if any(r.get("pipeline") == "agent" for r in records):
+        out["agent"] = agent_metrics(records, run_day)
+    return out
 
 
-def estimate(records: Sequence[dict[str, Any]], total_questions: int) -> dict[str, Any]:
+def estimate(
+    records: Sequence[dict[str, Any]],
+    total_questions: int,
+    questions: Sequence[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """The cost of the whole test set from a dry run. With `questions` (the agent), the mean cost
+    of each expected route (documents, calculation, out_of_scope) in the dry run is weighted by
+    that route's share of the whole set; a route the dry run did not sample takes the overall
+    mean."""
     costs = [r["usage"].get("cost_usd", 0.0) for r in records]
     mean = sum(costs) / len(costs) if costs else 0.0
-    return {
+    out = {
         "questions": total_questions,
         "mean_cost_per_question_usd": round(mean, 6),
         "estimated_cost_usd": round(mean * total_questions, 4),
         "basis": f"mean cost of the {len(costs)} dry-run questions × {total_questions}",
     }
+    if questions:
+        counts = Counter(expected_route(q) for q in questions)
+        per_route = {}
+        total = 0.0
+        for route, count in counts.items():
+            sample = [r["usage"].get("cost_usd", 0.0) for r in records
+                      if expected_route(r) == route]  # fmt: skip
+            per = sum(sample) / len(sample) if sample else mean
+            per_route[route] = {"questions": count, "dry_run_questions": len(sample),
+                                "mean_cost_usd": round(per, 6)}  # fmt: skip
+            total += per * count
+        out["estimated_cost_usd"] = round(total, 4)
+        out["mean_cost_per_question_usd"] = round(total / total_questions, 6)
+        out["by_route"] = per_route
+        out["basis"] = "mean dry-run cost of each expected route × that route's questions"
+    return out
 
 
 # --- running ----------------------------------------------------------------------------------
@@ -446,27 +555,41 @@ def run_answers(
     return sorted(records, key=lambda r: order[r["id"]]), stopped
 
 
-def latest_dry_run(reports_dir: Path) -> dict[str, Any] | None:
+def latest_dry_run(
+    reports_dir: Path, pipeline: str | None = None, testset: dict[str, Any] | None = None
+) -> dict[str, Any] | None:
+    """The latest dry-run report (of that pipeline and test set, when given)."""
     for path in sorted(reports_dir.glob("answers_*.json"), reverse=True):
         report = json.loads(path.read_text(encoding="utf-8"))
-        if report.get("dry_run") and report.get("estimate_full_run"):
-            report["_path"] = path.name
-            return report
+        if not (report.get("dry_run") and report.get("estimate_full_run")):
+            continue
+        if pipeline is not None and report.get("pipeline", "classic") != pipeline:
+            continue
+        if testset is not None and report.get("testset", {}).get("sha256") != testset["sha256"]:
+            continue
+        report["_path"] = path.name
+        return report
     return None
 
 
 def preflight_estimate(
-    n_questions: int, reports_dir: Path, source: Path | None = None
+    n_questions: int,
+    reports_dir: Path,
+    source: Path | None = None,
+    *,
+    pipeline: str | None = None,
+    testset: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """The estimated cost of n questions: the mean cost per question of `source` (any answers
-    report) when given, else of the latest dry run, else a fallback."""
+    report) when given, else of the latest dry run of that pipeline on that test set (its
+    estimate_full_run, route-weighted for the agent), else a fallback."""
     if source is not None:
         report = json.loads(Path(source).read_text(encoding="utf-8"))
         per = report["metrics"]["cost"]["mean_per_question_usd"]
         return {"questions": n_questions, "estimated_cost_usd": round(per * n_questions, 4),
                 "basis": f"mean cost per question of {Path(source).name}",
                 "source": Path(source).name, "per_question_usd": per}  # fmt: skip
-    dry = latest_dry_run(reports_dir)
+    dry = latest_dry_run(reports_dir, pipeline, testset)
     if dry is None:
         per = FALLBACK_COST_PER_QUESTION
         basis = f"no dry run yet; ${per} per question assumed"
@@ -475,14 +598,6 @@ def preflight_estimate(
         basis = f"mean cost per question of {dry['_path']}"
     return {"questions": n_questions, "estimated_cost_usd": round(per * n_questions, 4),
             "basis": basis}  # fmt: skip
-
-
-def _testset_info(path: Path, questions: Sequence[dict[str, Any]]) -> dict[str, Any]:
-    return {
-        "path": Path(path).name,
-        "sha256": hashlib.sha256(Path(path).read_bytes()).hexdigest(),
-        "questions": len(questions),
-    }
 
 
 def build_report(
@@ -497,10 +612,22 @@ def build_report(
     concurrency: int,
     max_cost: float,
     stopped: bool,
+    questions: Sequence[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     settings = get_settings()
+    agent = pipeline.settings().get("pipeline") == "agent"
+    models = {
+        "query": model_info("query", settings),
+        "answer": model_info("answer", settings, pipeline.answer_effort),
+    }
+    versions = {"query": QUERY_PROMPT_VERSION, "answer": pipeline.answer_prompt}
+    if agent:
+        models["grade"] = model_info("grade", settings)
+        versions = {"query": UNDERSTAND_PROMPT_VERSION, "answer": pipeline.answer_prompt,
+                    "grade": GRADE_PROMPT_VERSION}  # fmt: skip
     report: dict[str, Any] = {
         "experiment": "answers",
+        "pipeline": "agent" if agent else "classic",
         "checks_version": CHECKS_VERSION,
         "timestamp": started.isoformat(timespec="seconds"),
         "finished": now_vn().isoformat(timespec="seconds"),
@@ -511,14 +638,16 @@ def build_report(
         "testset": testset,
         "config": {
             "settings": settings.describe(),
-            "models": {
-                "query": model_info("query", settings),
-                "answer": model_info("answer", settings, pipeline.answer_effort),
-            },
-            "prompt_versions": {"query": QUERY_PROMPT_VERSION, "answer": pipeline.answer_prompt},
-            "prompt_hash": prompt_hash(pipeline.answer_prompt),
+            "models": models,
+            "prompt_versions": versions,
+            "prompt_hash": (
+                agent_prompt_hash(pipeline.answer_prompt)
+                if agent
+                else prompt_hash(pipeline.answer_prompt)
+            ),
             "pipeline": pipeline.settings(),
-            "gate": "off for every question; its decision is recorded",
+            "gate": "off for every question; its decision is recorded"
+            + ("; the out_of_scope route refuses (no gate, no answer call)" if agent else ""),
             "concurrency": concurrency,
             "max_cost_usd": max_cost,
             "limiter": LIMITER.report(),
@@ -529,12 +658,23 @@ def build_report(
             "model_load_seconds": pipeline.load_seconds,
         },
         "usage": pipeline.recorder.summary(),
-        "metrics": all_metrics(records),
+        "metrics": all_metrics(records, report_day(started)),
         "questions": records,
     }
     if dry_run:
-        report["estimate_full_run"] = estimate(records, total_questions)
+        report["estimate_full_run"] = estimate(
+            records, total_questions, questions if agent else None
+        )
     return report
+
+
+def report_day(started: Any) -> str:
+    """The run's day in Asia/Saigon (the tools' "today"), from its start time."""
+    return (
+        started.isoformat(timespec="seconds")[:10]
+        if hasattr(started, "isoformat")
+        else (str(started)[:10])
+    )
 
 
 def write_report(report: dict[str, Any], reports_dir: Path = REPORTS_DIR, suffix: str = "") -> Path:
@@ -563,12 +703,14 @@ def rescore_record(
         return record
     context = context_from_entries(record["context"], metadata)
     texts = [record["question"], record["query"]["query"]]
+    calls = record.get("tool_calls") or []
+    tool_texts = [str(call.get("rendered") or "") for call in calls]
     first_out = AnswerOutput.model_validate(outputs["first"])
-    first_checks = check_answer(first_out, context, texts, today)
+    first_checks = check_answer(first_out, context, texts, today, tool_texts)
     repair_out = repair_checks = None
     if outputs.get("repair") is not None:
         repair_out = AnswerOutput.model_validate(outputs["repair"])
-        repair_checks = check_answer(repair_out, context, texts, today)
+        repair_checks = check_answer(repair_out, context, texts, today, tool_texts)
     status, output, checks, kept = settle(first_out, first_checks, repair_out, repair_checks)
     record = dict(record)
     record["outputs"] = {**outputs, "kept": kept}
@@ -584,7 +726,7 @@ def rescore_record(
     if not unchanged:  # labels from the live run are kept when the shown answer is the same
         record["sources"] = [
             {"n": s.n, "chunk_id": s.chunk_id, "document": s.document, "provision": s.provision}
-            for s in build_sources(output, context)
+            for s in build_sources(output, context) + tool_sources(calls)
         ]
     record["citations"] = citation_flags(output, context)
     return record
@@ -595,36 +737,51 @@ def regold_record(record: dict[str, Any], question: dict[str, Any]) -> dict[str,
     record = dict(record)
     gold = question["gold"]
     record["gold"] = [{k: v for k, v in g.items() if k != "evidence"} for g in gold]
-    record["context_gold_ranks"] = gold_ranks(record["context"], gold, k=CONTEXT_K) if gold else []
+    record.update({key: question[key] for key in LABEL_FIELDS if key in question})
+    if record.get("pipeline") != "agent":
+        record["context_gold_ranks"] = (
+            gold_ranks(record["context"], gold, k=CONTEXT_K) if gold else []
+        )
+        return record
+    context = record["context"]
+    retrieved = record.get("retrieved_k") or 0
+    links = (record.get("corrective") or {}).get("after_links_k", retrieved)
+    record["context_gold_ranks"] = gold_ranks(context, gold, k=len(context)) if gold else []
+    if gold:
+        record["retrieval_gold_ranks"] = gold_ranks(context[:retrieved], gold, k=retrieved)
+        record["links_gold_ranks"] = gold_ranks(context[:links], gold, k=links)
+    else:
+        record["retrieval_gold_ranks"] = record["links_gold_ranks"] = []
     return record
 
 
 def rescore(
     path: Path,
     metadata: Sequence[dict[str, Any]] | None = None,
-    testset: Path | None = None,
+    testset: Path | Sequence[Path] | None = None,
     end_of_phase: bool = False,
 ) -> dict[str, Any]:
     """A saved report with every check run again (same day as the run, for "today"), under the
     current check rules (CHECKS_VERSION). `metadata` defaults to data/metadata.yaml. With
-    `testset`, the gold and its ranks in each saved context come from that test set (the
-    held-out v3 only with `end_of_phase`)."""
+    `testset` (one file or several), the gold and its ranks in each saved context come from
+    those test sets (the held-out v3 only with `end_of_phase`)."""
     report = dict(json.loads(Path(path).read_text(encoding="utf-8")))
     today = date.fromisoformat(report["timestamp"][:10])
     docs = load_metadata() if metadata is None else metadata
     records = [rescore_record(r, today, docs) for r in report["questions"]]
     if testset is not None:
-        questions, held_out = load_for_run(testset, end_of_phase=end_of_phase, full_run=True)
+        paths = [Path(testset)] if isinstance(testset, str | Path) else list(testset)
+        questions, held_out, files = load_testsets(paths, end_of_phase=end_of_phase, full_run=True)
         if held_out:
             report["end_of_phase"] = True
         by_id = {q["id"]: q for q in questions}
         records = [regold_record(r, by_id[r["id"]]) if r["id"] in by_id else r for r in records]
-        report["testset"] = {**_testset_info(testset, questions), "regolded": True}
+        report["testset"] = {**testset_record(files), "regolded": True}
     report["checks_version"] = CHECKS_VERSION
     report["rescored_from"] = Path(path).name
     report["rescored_at"] = now_vn().isoformat(timespec="seconds")
     report["git"] = git_info()
-    report["metrics"] = all_metrics(records)
+    report["metrics"] = all_metrics(records, report["timestamp"][:10])
     report["questions"] = records
     return report
 
@@ -758,13 +915,19 @@ def main(argv: list[str] | None = None) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--testset", type=Path, default=None, help=f"default {TESTSET_PATH.name}")
+    add_testset_args(parser, TESTSET_PATH)
+    parser.add_argument("--pipeline", choices=PIPELINES, default=DEFAULT_PIPELINE)
+    parser.add_argument(
+        "--no-followup", action="store_true", help="agent: no graded follow-up retrieval"
+    )
     parser.add_argument("--limit", type=int, default=None, help="the first N questions")
     parser.add_argument("--full", action="store_true", help="every question")
     parser.add_argument("--concurrency", type=int, default=4)
     parser.add_argument("--max-cost", type=float, default=DEFAULT_MAX_COST)
     parser.add_argument("--answer-effort", choices=("low", "medium", "high"), default=None)
-    parser.add_argument("--prompt", choices=ANSWER_PROMPT_VERSIONS, default=ANSWER_PROMPT_VERSION)
+    parser.add_argument(
+        "--prompt", choices=ANSWER_PROMPT_VERSIONS, default=None, help="default: the pipeline's"
+    )
     parser.add_argument(
         "--estimate-from",
         type=Path,
@@ -788,7 +951,8 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(comparison(a, b), ensure_ascii=False, indent=1))
         return 0
     if args.rescore:
-        report = rescore(args.rescore, testset=args.testset, end_of_phase=args.end_of_phase)
+        paths = testset_paths(args) if (args.testset or args.dev) else None
+        report = rescore(args.rescore, testset=paths, end_of_phase=args.end_of_phase)
         suffix = args.suffix if args.suffix is not None else f"_rescored-{CHECKS_VERSION}"
         try:
             path = write_report(report, args.reports_dir, suffix=suffix)
@@ -799,21 +963,26 @@ def main(argv: list[str] | None = None) -> int:
         print(f"\nreport: {path}")
         return 0
 
-    testset = args.testset or TESTSET_PATH
-    questions, held_out = load_for_run(
-        testset, end_of_phase=args.end_of_phase, full_run=args.full and args.limit is None
+    paths = testset_paths(args)
+    questions, held_out, files = load_testsets(
+        paths, end_of_phase=args.end_of_phase, full_run=args.full and args.limit is None
     )
     dry_run = not args.full and args.limit is None
     if args.full:
         selected, selection = questions, f"all {len(questions)} questions"
     elif args.limit is not None:
         selected, selection = questions[: args.limit], f"the first {args.limit} questions"
+    elif args.pipeline == "agent":
+        selected, selection = agent_sample(questions), AGENT_DRY_RUN
     else:
         selected = typed_sample(questions)
         selection = "dry run: the first " + ", ".join(DRY_RUN_TYPES) + " question"
     pre = None
     if not dry_run:
-        pre = preflight_estimate(len(selected), args.reports_dir, args.estimate_from)
+        pre = preflight_estimate(
+            len(selected), args.reports_dir, args.estimate_from, pipeline=args.pipeline,
+            testset=testset_record(files),
+        )  # fmt: skip
         print(
             f"estimate: ${pre['estimated_cost_usd']} for {len(selected)} questions ({pre['basis']})"
         )
@@ -825,9 +994,11 @@ def main(argv: list[str] | None = None) -> int:
     t0 = time.perf_counter()
     pipeline = load_pipeline(
         args.device,
+        pipeline=args.pipeline,
         answer_effort=args.answer_effort,
         run="answer_eval",
         answer_prompt=args.prompt,
+        followup=False if args.no_followup else None,
     )
     print(f"models loaded and warmed up in {pipeline.load_seconds} s; {len(selected)} questions")
     records, stopped = run_answers(
@@ -839,11 +1010,12 @@ def main(argv: list[str] | None = None) -> int:
         started=started,
         selection=selection,
         dry_run=dry_run,
-        testset=_testset_info(testset, questions),
+        testset=testset_record(files),
         total_questions=len(questions),
         concurrency=args.concurrency,
         max_cost=args.max_cost,
         stopped=stopped,
+        questions=questions,
     )
     report["wall_seconds"] = round(time.perf_counter() - t0, 1)
     if held_out:

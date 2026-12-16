@@ -50,6 +50,7 @@ import hashlib
 import json
 import sys
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -380,6 +381,67 @@ def load_for_run(
             " end-of-phase evaluation (no dry run, no --limit)"
         )
     return questions, held
+
+
+DEV_HELP = "the development set: v1 + v2 + p2 (Task 9), instead of --testset"
+
+
+def add_testset_args(parser: argparse.ArgumentParser, default: Path | None = None) -> None:
+    """--testset (one or more files) and --dev (the development set, v1 + v2 + p2)."""
+    shown = default.name if default is not None else "questions.jsonl"
+    parser.add_argument(
+        "--testset", type=Path, nargs="+", default=None, help=f"test set file(s); default {shown}"
+    )
+    parser.add_argument("--dev", action="store_true", help=DEV_HELP)
+
+
+def testset_paths(args: argparse.Namespace, default: Path = TESTSET_PATH) -> list[Path]:
+    if getattr(args, "dev", False):
+        if args.testset:
+            raise SystemExit("give --dev or --testset, not both")
+        return list(DEV_TESTSETS)
+    return list(args.testset) if args.testset else [default]
+
+
+def load_testsets(
+    paths: Sequence[Path], *, end_of_phase: bool, full_run: bool
+) -> tuple[list[dict[str, Any]], bool, list[dict[str, Any]]]:
+    """Several test sets as one list, in file order: the questions (ids must be unique across the
+    files), whether any holds held-out v3 questions (load_for_run checks each file), and each
+    file's name, sha256 and size."""
+    questions: list[dict[str, Any]] = []
+    held = False
+    files = []
+    for path in paths:
+        found, held_here = load_for_run(path, end_of_phase=end_of_phase, full_run=full_run)
+        held = held or held_here
+        files.append(
+            {
+                "path": Path(path).name,
+                "sha256": hashlib.sha256(Path(path).read_bytes()).hexdigest(),
+                "questions": len(found),
+            }
+        )
+        questions += found
+    ids = [q["id"] for q in questions]
+    duplicates = sorted({i for i in ids if ids.count(i) > 1})
+    if duplicates:
+        raise SystemExit(f"question ids repeat across the test sets: {duplicates[:5]}")
+    return questions, held, files
+
+
+def testset_record(files: Sequence[dict[str, Any]]) -> dict[str, Any]:
+    """The report's testset field: one file as before ({path, sha256, questions}); several as
+    {path: names joined by '+', sha256 of the files' hashes, questions, files}."""
+    if len(files) == 1:
+        return dict(files[0])
+    joined = "".join(f["sha256"] for f in files)
+    return {
+        "path": "+".join(f["path"] for f in files),
+        "sha256": hashlib.sha256(joined.encode("ascii")).hexdigest(),
+        "questions": sum(f["questions"] for f in files),
+        "files": list(files),
+    }
 
 
 def load_questions(

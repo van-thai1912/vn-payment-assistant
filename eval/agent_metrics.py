@@ -1,0 +1,370 @@
+"""Metrics of the agent's answers reports (Task 9), all computed from saved records, no API call.
+
+- route accuracy: the understand step's route against the route the labels imply (out_of_scope
+  for an out-of-scope question, calculation for one with expected_tool, documents otherwise), with
+  a confusion table, and the tool hint on the calculation questions;
+- tool-call accuracy: the first tool call the agent ran, against expected_tool and expected_args.
+  Numbers compare as Decimal(str(value)) (18 equals 18.0); an as_of equal to the run's day counts
+  as absent, since the tool's default is today;
+- calculation correctness: the expected_result's main number(s) found in the answer as an amount
+  of money (eval.reference_calc.headline_amounts: the first payment of a loan, the interest of a
+  deposit, the limit and the amount left of a wallet limit), read with the number check's own
+  extraction;
+- context recall of the gold units at three points: the retrieved chunks (top 8), after the link
+  following, and after the graded follow-up (the final context), overall and on the questions
+  where each step added blocks; and the Phụ lục 02/04 gold (the appendix second hop);
+- corrective activity: rounds (0 or 1) and added blocks per question, by source; the grader's
+  verdicts and its latency;
+- refusal layers: for each question, the first layer that refuses it: the route, the gate (its
+  recorded decision, on the documents route only), or the model (answerability "none");
+- cost and latency per question, also without the query step (whose cache state differs between
+  runs).
+Classic records (no route, no tool calls) get the layers, recall, cost and latency too, so the
+decision script (eval.agent_decision) can compare the two pipelines with the same functions.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from collections.abc import Sequence
+from decimal import Decimal, InvalidOperation
+from typing import Any
+
+from eval.metrics import percentile
+from eval.reference_calc import headline_amounts
+from guardrails.number_check import extract_numbers
+
+ROUTES = ("documents", "calculation", "out_of_scope")
+LAYERS = ("route", "gate", "model")
+SOURCES = ("appendix_link", "reference_link", "followup")
+
+
+def _rate(num: int, den: int) -> float | None:
+    return round(num / den, 4) if den else None
+
+
+def expected_route(record: dict[str, Any]) -> str:
+    if record["type"] == "out_of_scope":
+        return "out_of_scope"
+    if record.get("expected_tool"):
+        return "calculation"
+    return "documents"
+
+
+# --- routes and tools -------------------------------------------------------------------------
+
+
+def route_metrics(records: Sequence[dict[str, Any]]) -> dict[str, Any]:
+    rows = [r for r in records if (r.get("route") or {}).get("route")]
+    confusion: dict[str, dict[str, int]] = {}
+    wrong = []
+    for r in rows:
+        want, got = expected_route(r), r["route"]["route"]
+        confusion.setdefault(want, {}).setdefault(got, 0)
+        confusion[want][got] += 1
+        if want != got:
+            wrong.append({"id": r["id"], "expected": want, "got": got})
+    calc = [r for r in rows if r.get("expected_tool") and r["route"]["route"] == "calculation"]
+    hint_ok = [r["id"] for r in calc if r["route"].get("tool") == r["expected_tool"]]
+    correct = len(rows) - len(wrong)
+    return {
+        "questions": len(rows),
+        "correct": correct,
+        "accuracy": _rate(correct, len(rows)),
+        "confusion": confusion,
+        "wrong": wrong,
+        "tool_hint": {"calculation_routed": len(calc), "correct": len(hint_ok)},
+    }
+
+
+def _number(value: Any) -> Decimal | None:
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    try:
+        return Decimal(str(value))
+    except InvalidOperation:
+        return None
+
+
+def same_args(expected: dict[str, Any], got: dict[str, Any], run_day: str | None) -> bool:
+    """expected_args against a call's arguments (see the module docstring)."""
+    got = dict(got)
+    if "as_of" not in expected and run_day is not None and got.get("as_of") == run_day:
+        got.pop("as_of")
+    if set(expected) != set(got):
+        return False
+    for key, want in expected.items():
+        have = got[key]
+        a, b = _number(want), _number(have)
+        if a is not None or b is not None:
+            if a is None or b is None or a != b:
+                return False
+        elif want != have:
+            return False
+    return True
+
+
+def tool_call_metrics(records: Sequence[dict[str, Any]], run_day: str | None) -> dict[str, Any]:
+    calc = [r for r in records if r.get("expected_tool")]
+    rows = []
+    for r in calc:
+        calls = r.get("tool_calls") or []
+        first = calls[0] if calls else None
+        tool_ok = first is not None and first["name"] == r["expected_tool"]
+        args_ok = tool_ok and same_args(r["expected_args"], first["args"], run_day)
+        rows.append(
+            {
+                "id": r["id"],
+                "expected_tool": r["expected_tool"],
+                "called": first["name"] if first else None,
+                "tool_ok": tool_ok,
+                "args_ok": args_ok,
+                "args": first["args"] if first else None,
+                "calls": len(calls),
+            }
+        )
+    others = [r for r in records if not r.get("expected_tool") and r.get("tool_calls")]
+    both = sum(1 for row in rows if row["args_ok"])
+    return {
+        "questions": len(rows),
+        "tool_correct": sum(1 for row in rows if row["tool_ok"]),
+        "tool_and_args_correct": both,
+        "accuracy": _rate(both, len(rows)),
+        "no_call": [row["id"] for row in rows if row["called"] is None],
+        "wrong": [row for row in rows if not row["args_ok"]],
+        "calls_on_other_questions": [r["id"] for r in others],
+    }
+
+
+def answer_amounts(text: str) -> list[float]:
+    return [m.value for m in extract_numbers(text or "") if m.kind == "money"]
+
+
+def calculation_metrics(records: Sequence[dict[str, Any]]) -> dict[str, Any]:
+    rows = []
+    for r in records:
+        if not r.get("expected_tool") or not r.get("expected_result"):
+            continue
+        wanted = headline_amounts(r["expected_tool"], r["expected_result"])
+        found = answer_amounts(r.get("answer") or "")
+        hits = [a for a in wanted if any(abs(m - a) < 0.5 for m in found)]
+        rows.append(
+            {
+                "id": r["id"],
+                "tool": r["expected_tool"],
+                "main_numbers": wanted,
+                "found": hits,
+                "correct": len(hits) == len(wanted),
+            }
+        )
+    correct = [row["id"] for row in rows if row["correct"]]
+    return {
+        "questions": len(rows),
+        "correct": len(correct),
+        "rate": _rate(len(correct), len(rows)),
+        "by_tool": {
+            tool: {
+                "questions": sum(1 for row in rows if row["tool"] == tool),
+                "correct": sum(1 for row in rows if row["tool"] == tool and row["correct"]),
+            }
+            for tool in sorted({row["tool"] for row in rows})
+        },
+        "missed": [row for row in rows if not row["correct"]],
+    }
+
+
+# --- context ----------------------------------------------------------------------------------
+
+
+def _recall(ranks: Sequence[int | None]) -> float:
+    return sum(1 for x in ranks if x is not None) / len(ranks) if ranks else 0.0
+
+
+def _stage_ranks(record: dict[str, Any], stage: str) -> list[int | None]:
+    """Gold ranks at a stage; records without the stage fields fall back to the final ranks."""
+    key = {"retrieval": "retrieval_gold_ranks", "links": "links_gold_ranks"}.get(stage)
+    if key and record.get(key) is not None:
+        return record[key]
+    return record.get("context_gold_ranks") or []
+
+
+def recall_metrics(records: Sequence[dict[str, Any]]) -> dict[str, Any]:
+    rows = [r for r in records if r["type"] != "out_of_scope" and r.get("gold")]
+    rows = [r for r in rows if r.get("context_gold_ranks")]
+
+    def mean(group: Sequence[dict[str, Any]], stage: str) -> float | None:
+        if not group:
+            return None
+        return round(sum(_recall(_stage_ranks(r, stage)) for r in group) / len(group), 4)
+
+    def subset(name: str, before: str, after: str, test: Any) -> dict[str, Any]:
+        group = [r for r in rows if test(r)]
+        gained = sum(
+            sum(1 for x in _stage_ranks(r, after) if x is not None)
+            - sum(1 for x in _stage_ranks(r, before) if x is not None)
+            for r in group
+        )
+        return {
+            "questions": len(group),
+            "ids": [r["id"] for r in group],
+            f"recall_before_{name}": mean(group, before),
+            f"recall_after_{name}": mean(group, after),
+            "gold_units_gained": gained,
+        }
+
+    def corrective(r: dict[str, Any]) -> dict[str, Any]:
+        return r.get("corrective") or {}
+
+    return {
+        "questions": len(rows),
+        "recall_retrieved": mean(rows, "retrieval"),
+        "recall_after_links": mean(rows, "links"),
+        "recall_final": mean(rows, "final"),
+        "where_links_added": subset(
+            "links",
+            "retrieval",
+            "links",
+            lambda r: corrective(r).get("after_links_k", 0) > corrective(r).get("retrieved_k", 0),
+        ),
+        "where_followup_added": subset(
+            "followup",
+            "links",
+            "final",
+            lambda r: corrective(r).get("final_k", 0) > corrective(r).get("after_links_k", 0),
+        ),
+    }
+
+
+def appendix_second_hop(records: Sequence[dict[str, Any]]) -> dict[str, Any]:
+    """The questions with Phụ lục 02/04 gold: is every such unit in the retrieved chunks, and in
+    the final context?"""
+    rows = []
+    for r in records:
+        gold = r.get("gold") or []
+        idx = [i for i, g in enumerate(gold) if str(g.get("appendix")) in ("02", "04")]
+        if not idx or not r.get("context_gold_ranks"):
+            continue
+        retrieved, final = _stage_ranks(r, "retrieval"), r["context_gold_ranks"]
+        rows.append(
+            {
+                "id": r["id"],
+                "in_retrieved": all(retrieved[i] is not None for i in idx),
+                "in_final": all(final[i] is not None for i in idx),
+            }
+        )
+    return {
+        "questions": len(rows),
+        "in_retrieved": sum(1 for row in rows if row["in_retrieved"]),
+        "in_final": sum(1 for row in rows if row["in_final"]),
+        "rows": rows,
+    }
+
+
+def corrective_metrics(records: Sequence[dict[str, Any]]) -> dict[str, Any]:
+    rows = [r for r in records if r.get("corrective")]
+    added: Counter = Counter()
+    per_question = []
+    for r in rows:
+        blocks = r["corrective"].get("added") or []
+        per_question.append(len(blocks))
+        added.update(b["source"] for b in blocks)
+    graded = [r for r in rows if (r["corrective"].get("followup") or {}).get("ran")]
+    grade_ms = [r["timings_ms"]["grade"] for r in graded if "grade" in r.get("timings_ms", {})]
+    verdicts = Counter(str(r["corrective"]["followup"].get("complete")) for r in graded)
+    return {
+        "questions": len(rows),
+        "rounds": dict(Counter(r["corrective"].get("rounds", 0) for r in rows)),
+        "added_blocks": {
+            "total": sum(per_question),
+            "mean_per_question": round(sum(per_question) / len(rows), 3) if rows else None,
+            "max_per_question": max(per_question) if per_question else None,
+            "by_source": {s: added.get(s, 0) for s in SOURCES},
+        },
+        "followup": {
+            "graded": len(graded),
+            "verdicts": dict(verdicts),
+            "errors": sum(1 for r in graded if r["corrective"]["followup"].get("error")),
+            "grade_ms": {"p50": percentile(grade_ms, 50), "p95": percentile(grade_ms, 95)}
+            if grade_ms
+            else None,
+        },
+    }
+
+
+# --- refusals, cost, latency ------------------------------------------------------------------
+
+
+def refusal_layer(record: dict[str, Any]) -> str | None:
+    """The first layer that refuses the question: route, gate or model; None when answered."""
+    if record["status"] == "refused_by_route":
+        return "route"
+    gate = record.get("gate") or {}
+    if gate.get("would_refuse") and gate.get("route_gated", True):
+        return "gate"
+    if record.get("answerability") == "none":
+        return "model"
+    return None
+
+
+def refusal_layers(records: Sequence[dict[str, Any]]) -> dict[str, Any]:
+    oos = [r for r in records if r["type"] == "out_of_scope"]
+    inside = [r for r in records if r["type"] != "out_of_scope"]
+
+    def tally(group: Sequence[dict[str, Any]]) -> dict[str, Any]:
+        layers = {r["id"]: refusal_layer(r) for r in group}
+        return {
+            "questions": len(group),
+            "refused": sum(1 for v in layers.values() if v),
+            "by_first_layer": {
+                layer: sum(1 for v in layers.values() if v == layer) for layer in LAYERS
+            },  # fmt: skip
+            "per_question": layers,
+        }
+
+    return {"out_of_scope": tally(oos), "in_scope": tally(inside)}
+
+
+def cost_latency(records: Sequence[dict[str, Any]]) -> dict[str, Any]:
+    def query_cost(r: dict[str, Any]) -> float:
+        return float(((r.get("usage") or {}).get("by_stage") or {}).get("query", {}).get(
+            "cost_usd", 0.0))  # fmt: skip
+
+    costs = [float((r.get("usage") or {}).get("cost_usd", 0.0)) for r in records]
+    no_query = [c - query_cost(r) for c, r in zip(costs, records, strict=True)]
+    totals = [r["timings_ms"]["total"] for r in records if "total" in r.get("timings_ms", {})]
+    minus = [
+        r["timings_ms"]["total"] - r["timings_ms"].get("query", 0.0)
+        for r in records
+        if "total" in r.get("timings_ms", {})
+    ]
+    stages: dict[str, Any] = {}
+    for stage in ("query", "retrieve", "correct", "grade", "tools", "answer", "repair"):
+        values = [r["timings_ms"][stage] for r in records if stage in r.get("timings_ms", {})]
+        if values:
+            stages[stage] = {"n": len(values), "p50": percentile(values, 50),
+                             "p95": percentile(values, 95)}  # fmt: skip
+    n = len(records)
+    return {
+        "questions": n,
+        "cost_per_question_usd": round(sum(costs) / n, 6) if n else None,
+        "cost_per_question_without_query_usd": round(sum(no_query) / n, 6) if n else None,
+        "total_usd": round(sum(costs), 6),
+        "latency_ms": {
+            "total": {"p50": percentile(totals, 50), "p95": percentile(totals, 95)},
+            "total_minus_query": {"p50": percentile(minus, 50), "p95": percentile(minus, 95)},
+            "stages": stages,
+        },
+    }
+
+
+def agent_metrics(records: Sequence[dict[str, Any]], run_day: str | None) -> dict[str, Any]:
+    return {
+        "routes": route_metrics(records),
+        "tool_calls": tool_call_metrics(records, run_day),
+        "calculation": calculation_metrics(records),
+        "recall": recall_metrics(records),
+        "appendix_second_hop": appendix_second_hop(records),
+        "corrective": corrective_metrics(records),
+        "refusal_layers": refusal_layers(records),
+        "cost_latency": cost_latency(records),
+    }

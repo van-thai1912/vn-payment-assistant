@@ -22,7 +22,8 @@ Inputs per question:
   question typed without diacritics or with abbreviations), else the question as typed. Each
   scored row records which one was used (user_input_source).
 - response: the answer without its [n] markers.
-- retrieved_contexts: the 8 chunks as the model saw them.
+- retrieved_contexts: the context as the model saw it: the 8 chunks, and for the agent (Task 9)
+  also the blocks its corrective step added and its rendered tool results.
 - reference: gold_answer from the test set (its sha256 is checked against the answers report).
 
 Caveats, written into the report: the prompts are English while the questions, answers, contexts
@@ -60,7 +61,15 @@ from typing import Any
 from langchain_core.messages import HumanMessage
 
 from eval.answer_eval import typed_sample
-from eval.retrieval import QUESTION_TYPES, TESTSET_PATH, add_end_of_phase, load_for_run
+from eval.retrieval import (
+    QUESTION_TYPES,
+    TESTSET_PATH,
+    add_end_of_phase,
+    add_testset_args,
+    load_testsets,
+    testset_paths,
+    testset_record,
+)
 from generation.llm import (
     LIMITER,
     LLM_PACKAGES,
@@ -223,7 +232,8 @@ def sample_inputs(record: dict[str, Any], reference: str) -> dict[str, Any]:
     return {
         "user_input": text,
         "response": strip_markers(record["answer"]),
-        "retrieved_contexts": [c["text"] for c in record["context"]],
+        "retrieved_contexts": [c["text"] for c in record["context"]]
+        + [str(call.get("rendered") or "") for call in record.get("tool_calls") or []],
         "reference": reference,
     }
 
@@ -349,11 +359,22 @@ def summarize_scores(rows: Sequence[dict[str, Any]]) -> dict[str, Any]:
 
 
 def in_scope_records(answers: dict[str, Any]) -> list[dict[str, Any]]:
-    """The in-scope records with an answer to score (records whose answer call failed are left
-    out)."""
+    """The in-scope records with an answer to score: records whose answer call failed, and the
+    agent's records with no context at all (refused by the route), are left out."""
     return [
-        r for r in answers["questions"] if r["type"] != "out_of_scope" and r["status"] != "error"
+        r
+        for r in answers["questions"]
+        if r["type"] != "out_of_scope"
+        and r["status"] != "error"
+        and (r.get("context") or r.get("tool_calls"))
     ]
+
+
+def unscored_in_scope(answers: dict[str, Any]) -> list[str]:
+    """In-scope questions left out: an answer-call error or no context (refused by the route)."""
+    kept = {r["id"] for r in in_scope_records(answers)}
+    return [r["id"] for r in answers["questions"]
+            if r["type"] != "out_of_scope" and r["id"] not in kept]  # fmt: skip
 
 
 def latest_dry_run(reports_dir: Path) -> dict[str, Any] | None:
@@ -384,14 +405,28 @@ def preflight_estimate(n: int, reports_dir: Path, source: Path | None = None) ->
 
 
 def references_for(
-    answers: dict[str, Any], testset: Path, end_of_phase: bool = False, full_run: bool = True
+    answers: dict[str, Any],
+    testset: Path | Sequence[Path],
+    end_of_phase: bool = False,
+    full_run: bool = True,
 ) -> tuple[dict[str, str], bool, bool]:
-    """gold_answer by question id, whether the test set matches the answers report's, and whether
-    it holds held-out v3 questions (allowed only with end_of_phase, and then as a full run)."""
-    sha = hashlib.sha256(testset.read_bytes()).hexdigest()
-    matches = sha == answers.get("testset", {}).get("sha256")
-    questions, held_out = load_for_run(testset, end_of_phase=end_of_phase, full_run=full_run)
+    """gold_answer by question id, whether the test set(s) match the answers report's, and
+    whether they hold held-out v3 questions (allowed only with end_of_phase, then as a full
+    run)."""
+    paths = [Path(testset)] if isinstance(testset, str | Path) else list(testset)
+    questions, held_out, files = load_testsets(paths, end_of_phase=end_of_phase, full_run=full_run)
+    matches = testset_record(files)["sha256"] == answers.get("testset", {}).get("sha256")
     return {q["id"]: q["gold_answer"] for q in questions}, matches, held_out
+
+
+def report_testsets(answers: dict[str, Any]) -> list[Path] | None:
+    """The test set files an answers report names, when they are all in eval/testset/."""
+    info = answers.get("testset") or {}
+    names = [f["path"] for f in info.get("files") or []] or (
+        [info["path"]] if info.get("path") else []
+    )
+    paths = [TESTSET_PATH.parent / name for name in names]
+    return paths if paths and all(p.exists() for p in paths) else None
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -399,7 +434,7 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("answers", type=Path, help="an eval/reports/answers_*.json report")
-    parser.add_argument("--testset", type=Path, default=TESTSET_PATH)
+    add_testset_args(parser, TESTSET_PATH)
     parser.add_argument("--limit", type=int, default=None, help="the first N in-scope questions")
     parser.add_argument("--full", action="store_true", help="every in-scope question")
     parser.add_argument("--concurrency", type=int, default=4)
@@ -416,9 +451,13 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     answers = json.loads(args.answers.read_text(encoding="utf-8"))
+    if args.testset or args.dev:
+        paths = testset_paths(args)
+    else:  # the answers report's own test set(s), else v1
+        paths = report_testsets(answers) or [TESTSET_PATH]
     references, testset_matches, held_out = references_for(
         answers,
-        args.testset,
+        paths,
         end_of_phase=args.end_of_phase,
         full_run=args.full and args.limit is None,
     )
@@ -431,6 +470,9 @@ def main(argv: list[str] | None = None) -> int:
     elif args.limit is not None:
         records = candidates[: args.limit]
         selection = f"the first {args.limit} in-scope questions"
+    elif answers.get("dry_run") and answers.get("pipeline") == "agent":
+        records = candidates
+        selection = "dry run: every in-scope question of an agent dry-run answers report"
     else:
         records = typed_sample(candidates, DRY_RUN_TYPES)
         selection = "dry run: the first " + ", ".join(DRY_RUN_TYPES) + " question"
@@ -477,7 +519,12 @@ def main(argv: list[str] | None = None) -> int:
         "stopped_by_cost_cap": stopped,
         "answers_report": args.answers.name,
         "answers_report_sha256": hashlib.sha256(args.answers.read_bytes()).hexdigest(),
-        "testset": {"path": args.testset.name, "matches_answers_report": testset_matches},
+        "pipeline": answers.get("pipeline", "classic"),
+        "testset": {
+            "path": "+".join(p.name for p in paths),
+            "matches_answers_report": testset_matches,
+        },
+        "unscored_in_scope": unscored_in_scope(answers),
         "config": {
             "judge": model_info("judge", settings),
             "embeddings": {
@@ -492,7 +539,8 @@ def main(argv: list[str] | None = None) -> int:
                 "user_input": "the restored query when it differs from the question as typed,"
                 " else the question as typed (user_input_source per question)",
                 "response": "the answer without its [n] markers",
-                "retrieved_contexts": "the 8 chunks as the model saw them",
+                "retrieved_contexts": "the context as the model saw it (agent: with the added"
+                " blocks and the rendered tool results)",
                 "reference": "gold_answer",
             },
             "concurrency": args.concurrency,

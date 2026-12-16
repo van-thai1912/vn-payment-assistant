@@ -140,7 +140,7 @@ def test_an_end_of_phase_run_is_marked_in_its_report(tmp_path, canonical, monkey
     assert written == {"n": 1, "end_of_phase": True}
 
     written.clear()
-    monkeypatch.setattr(answer_eval, "preflight_estimate", lambda *a: {
+    monkeypatch.setattr(answer_eval, "preflight_estimate", lambda *a, **k: {
         "estimated_cost_usd": 0.0, "basis": "test"})  # fmt: skip
     monkeypatch.setattr(answer_eval, "load_pipeline", lambda *a, **k: Stub())
     monkeypatch.setattr(answer_eval, "run_answers", lambda *a, **k: ([], False))
