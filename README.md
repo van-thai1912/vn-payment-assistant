@@ -221,14 +221,18 @@ replaced a good answer, which is why fewer problems wins.
 
 Since check rules c2, a sentence that names no provision and whose numbers all come from the
 question or today's date needs no marker ("Hôm nay là 12/12/2026", "không quy định trẻ 16
-tuổi"). On the same saved outputs of test set v1:
+tuổi"). Both rule sets were run on the same saved outputs: those of Task 5's full run on test set
+v1, with prompt a2 and before the table change of decision 7 (report
+`eval/reports/answers_20261212-223529.json`):
 
 | check rules | passing every check, first pass | after repair | repair calls needed |
 |---|---|---|---|
 | c1 | 0.76 | 0.86 | 11 |
 | c2 (current) | 0.82 | 0.92 | 9 |
 
-Under c2, the live pipeline would have skipped 2 of the 11 repair calls of the full run.
+Under c2, the live pipeline would have skipped 2 of the 11 repair calls of the full run. With
+prompt a3 on the current chunks, c2 passes 0.84 on the first pass and 0.96 after repair (see
+[Key results](#key-results)).
 
 ### 7. Tables rendered by row
 
@@ -333,9 +337,11 @@ checked by hand:
 
 Retrieval and answers ran on a laptop CPU; the answers and RAGAS used the Anthropic API.
 
-Each report in `eval/reports/` records the commit it ran on (its `git` field). Those hashes
-predate publication: the history was rewritten before the first push to set the commit author,
-and `docs/commit-map.txt` maps each old hash to the published one.
+Each report in `eval/reports/` records the commit it ran on (its `git` field). The history was
+rewritten before the first push to set the commit author. Only the 20 reports timestamped up to
+2026-12-14 15:56 (the last is `demo_gif_20261214-155610.json`) carry hashes from before that
+rewrite; `docs/commit-map.txt` maps each of them to the published one. The reports behind the
+[Key results](#key-results), like every later report, carry published hashes.
 
 Caveats:
 
