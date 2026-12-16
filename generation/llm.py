@@ -11,14 +11,19 @@ make_chat_model(role) builds every chat model of the project, from generation.se
   output and toward max_tokens.
 - LLM_PROVIDER=openai_compat: ChatOpenAI against LLM_BASE_URL (a vLLM server, say), temperature 0.
 
-Roles: query (the query step), answer (answers and repairs), judge (RAGAS), calibration (judge
-calibration, a later phase).
+Roles: query (the query step and the agent's understand step), answer (answers, repairs and the
+agent's tool turn), grade (the agent's graded follow-up, Task 9), judge (RAGAS), calibration
+(judge calibration, a later phase).
 
 structured_call() asks for a pydantic schema through native structured output
 (with_structured_output(method="json_schema", include_raw=True)) and retries rate limits (429),
 overload (529), other server errors and connection errors with exponential jitter: 2 s doubling,
 at most 60 s per wait, 6 attempts. Each attempt holds a slot of the process-wide RequestLimiter:
 at most 4 requests in flight, lowered to 2 after 3 rate-limit errors in a run.
+
+tool_turn() (Task 9) is one call with tools bound (bind_tools, tool_choice auto by default), with
+the same retries, limiter and usage recording; it returns the tool calls the model asked for and
+never executes them.
 
 LangSmith tracing stays off unless LANGSMITH_TRACING is set explicitly.
 """
@@ -63,6 +68,7 @@ class RoleSpec:
 ROLES: dict[str, RoleSpec] = {
     "query": RoleSpec("llm_model", 2048, "low"),
     "answer": RoleSpec("llm_model", 8192, "medium"),
+    "grade": RoleSpec("llm_model", 2048, "low"),
     "judge": RoleSpec("judge_model", 8192, "low"),
     "calibration": RoleSpec("calibration_model", 8192, "medium"),
 }
@@ -328,6 +334,56 @@ def structured_call(
     except Exception as exc:  # every failure becomes a result
         return _failure(exc, started)
     return _result(out, started)
+
+
+@dataclass
+class ToolTurn:
+    """The tool calls one model turn asked for: [{"name", "args", "id"}], plus its text."""
+
+    calls: list[dict[str, Any]]
+    text: str | None
+    error: str | None
+    stop_reason: str | None
+    latency_ms: float
+
+
+def tool_turn(
+    chat: Any,
+    tools: Sequence[dict[str, Any]],
+    messages: Sequence[Any],
+    *,
+    recorder: Any = None,
+    stage: str,
+    role: str,
+    tool_choice: str | dict[str, Any] | None = "auto",
+    limiter: RequestLimiter | None = None,
+    retry_on: tuple[type[BaseException], ...] | None = None,
+    attempts: int = RETRY_ATTEMPTS,
+    wait: dict[str, float] | None = None,
+) -> ToolTurn:
+    """One call with `tools` bound. Never raises; executes nothing."""
+    limiter = limiter or LIMITER
+    started = time.perf_counter()
+    try:
+        runnable = chat.bind_tools(list(tools), tool_choice=tool_choice).with_retry(
+            retry_if_exception_type=retry_on or retryable_errors(),
+            wait_exponential_jitter=True,
+            exponential_jitter_params=wait or RETRY_WAIT,
+            stop_after_attempt=attempts,
+        )
+        with limiter.slot():
+            message = runnable.invoke(list(messages), config=_config(recorder, stage, role))
+    except Exception as exc:  # every failure becomes a result
+        failed = _failure(exc, started)
+        return ToolTurn([], None, failed.error, None, failed.latency_ms)
+    ms = round((time.perf_counter() - started) * 1000.0, 1)
+    calls = [
+        {"name": call.get("name"), "args": dict(call.get("args") or {}), "id": call.get("id")}
+        for call in getattr(message, "tool_calls", None) or []
+    ]
+    meta = getattr(message, "response_metadata", None) or {}
+    text = str(message.text) if getattr(message, "text", None) else None
+    return ToolTurn(calls, text, None, meta.get("stop_reason"), ms)
 
 
 async def astructured_call(

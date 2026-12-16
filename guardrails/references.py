@@ -8,6 +8,8 @@ find_references(text) returns each reference phrase with the (article, clause) p
 - "khoản 3 Điều 26 và Điều 27" -> [("26", "3"), ("27", None)]: the clauses go with the first
   article;
 - "khoản 3" or "điểm b" alone name no article: a reference with no pairs.
+- "khoản" before an amount is a sum of money, not a clause (Task 9, checks c3): "khoản 20 triệu
+  đồng", "khoản 2.000.000 đồng" and "khoản 5%" are not references.
 Appendices ("Phụ lục 02", "Phụ lục 01 và 02") come back as appendix numbers.
 
 mask_references(text) blanks every reference, plus "Chương II", "Mục 3", "Nhóm I.1" and document
@@ -28,7 +30,10 @@ _LETTER = r"[a-zđ]"
 _DIEM = r"(?<!thời\s)(?<!địa\s)(?<!đặc\s)điểm"
 _KHOAN = r"(?<!tài\s)khoản"
 _POINTS = rf"{_DIEM}\s+{_LETTER}(?!\w)(?:{_SEP}(?:{_DIEM}\s+)?{_LETTER}(?!\w))*"
-_CLAUSES = rf"{_KHOAN}\s+{_NUM}(?!\w)(?:{_SEP}(?:{_KHOAN}\s+)?{_NUM}(?!\w))*"
+# A clause number is not one when an amount unit follows it ("khoản 20 triệu đồng").
+_AMOUNT_UNIT = r"(?:triệu|nghìn|ngàn|tỷ|tỉ|đồng|tr(?!\w)|k(?!\w)|đ(?!\w)|vnd|vnđ|%|phần\s+trăm)"
+_CLAUSE_NUM = rf"{_NUM}(?!\w)(?!(?:[.,]\d+)*\s*{_AMOUNT_UNIT})"
+_CLAUSES = rf"{_KHOAN}\s+{_CLAUSE_NUM}(?:{_SEP}(?:{_KHOAN}\s+)?{_CLAUSE_NUM})*"
 _ARTICLES = rf"điều\s+{_NUM}(?!\w)(?:{_SEP}(?:điều\s+)?{_NUM}(?!\w))*"
 _OF = r"\s*,?\s*(?:của\s+)?"
 

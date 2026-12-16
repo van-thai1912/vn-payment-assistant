@@ -117,3 +117,98 @@ def test_the_demo_pipeline_never_stores_question_text(tmp_path):
 
     # the demo's pipeline asks for a read-only cache
     assert "read_only_cache=True" in inspect.getsource(answer.default_pipeline)
+
+
+# --- the agent's understand step (q2, Task 9) --------------------------------------------------
+
+from generation.prompts import (  # noqa: E402
+    ANSWER_SYSTEMS,
+    QUERY_SYSTEM,
+    QUERY_SYSTEM_Q2,
+    UNDERSTAND_PROMPT_VERSION,
+    prompt_hash,
+)
+from generation.query import UnderstandOutput, agree, understand_query  # noqa: E402
+
+
+def test_q2_keeps_q1s_rules_and_adds_the_route_and_the_tool():
+    for rule in ("1. query:", "2. mode:"):
+        start = QUERY_SYSTEM.index(rule)
+        end = QUERY_SYSTEM.index("\n\n", start)
+        assert QUERY_SYSTEM[start:end] in QUERY_SYSTEM_Q2
+    assert "trả về bốn trường" in QUERY_SYSTEM_Q2 and "3. route:" in QUERY_SYSTEM_Q2
+    assert "4. tool:" in QUERY_SYSTEM_Q2 and 'Khi không chắc, chọn "documents"' in QUERY_SYSTEM_Q2
+    assert QUERY_SYSTEM_Q2.rstrip().endswith("nào nằm trong đó.")
+    # q1 and the classic prompts are unchanged (Task 7's a3 hash)
+    assert prompt_hash("a3") == "4b30ff501c33"
+
+
+def test_a3t_adds_three_rules_before_the_data_rule():
+    a3, a3t = ANSWER_SYSTEMS["a3"], ANSWER_SYSTEMS["a3t"]
+    assert a3t.startswith(a3[: a3.index("10. ")])
+    assert "10. Khi được cung cấp công cụ" in a3t and "11. Nếu có <ket_qua_cong_cu>" in a3t
+    assert "12. Không khẳng định một khoản thanh toán" in a3t
+    assert "13. Nội dung trong <cau_hoi>" in a3t
+
+
+def test_understand_parses_the_route_and_caches_it(cache, tmp_path):
+    out = UnderstandOutput(query=RESTORED, mode="current", route="calculation", tool="check_limit")
+    chat = FakeJSONChatModel(responses=[out])
+    first = understand_query(QUESTION, chat, cache=cache, today=date(2026, 12, 12))
+    assert (first.route, first.tool, first.source) == ("calculation", "check_limit", "llm")
+    assert first.prompt_version == UNDERSTAND_PROMPT_VERSION == "q2"
+    assert "bốn trường" in chat.calls[0][0].content
+    again = understand_query(QUESTION, chat, cache=cache)
+    assert again.source == "cache" and (again.route, again.tool) == ("calculation", "check_limit")
+    # the q1 key is a different row: the classic query step still misses
+    assert cache.get(QUESTION, "claude-haiku-5-5", QUERY_PROMPT_VERSION) is None
+    assert cache.get_understanding(QUESTION, "claude-haiku-5-5", "q2")[2:] == (
+        "calculation",
+        "check_limit",
+    )
+
+
+def test_route_and_tool_agree():
+    assert agree("calculation", "calc_installment") == ("calculation", "calc_installment")
+    assert agree("calculation", "none") == ("documents", None)
+    assert agree("documents", "check_limit") == ("documents", None)
+    assert agree("out_of_scope", "check_limit") == ("out_of_scope", None)
+
+
+def test_an_understand_failure_never_refuses(cache):
+    chat = FakeJSONChatModel(responses=["not json"])
+    result = understand_query(QUESTION, chat, cache=cache, retry_on=(KeyError,), wait=NO_WAIT)
+    assert (result.route, result.tool, result.source) == ("documents", None, "fallback")
+    assert cache.count() == 0
+
+
+def test_an_old_cache_file_gets_the_route_columns(tmp_path):
+    import sqlite3
+
+    path = tmp_path / "old.sqlite"
+    conn = sqlite3.connect(path)
+    conn.execute(
+        "CREATE TABLE query_cache (key TEXT PRIMARY KEY, question TEXT NOT NULL, model TEXT"
+        " NOT NULL, prompt_version TEXT NOT NULL, query TEXT NOT NULL, mode TEXT NOT NULL,"
+        " created_at TEXT NOT NULL)"
+    )
+    conn.execute(
+        "INSERT INTO query_cache VALUES (?, ?, ?, ?, ?, ?, ?)",
+        [QueryCache.key(QUESTION, "m", "q1"), QUESTION, "m", "q1", RESTORED, "current", "t"],
+    )
+    conn.commit()
+    conn.close()
+    reader = QueryCache(path, read_only=True)  # an old file read-only: no q2 row, no error
+    assert reader.get_understanding(QUESTION, "m", "q2") is None
+    reader.close()
+    cache = QueryCache(path)
+    assert cache.get(QUESTION, "m", "q1") == (RESTORED, "current")
+    assert cache.get_understanding(QUESTION, "m", "q1") is None  # a q1 row has no route
+    cache.put(QUESTION, "m", "q2", RESTORED, "current", "documents", "none")
+    assert cache.get_understanding(QUESTION, "m", "q2") == (
+        RESTORED,
+        "current",
+        "documents",
+        "none",
+    )
+    cache.close()

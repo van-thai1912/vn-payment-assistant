@@ -288,7 +288,7 @@ def test_rescore_applies_the_current_marker_rule(tmp_path):
     path.write_text(json.dumps(report, ensure_ascii=False), encoding="utf-8")
     out = rescore(path, metadata=[])
     [q] = out["questions"]
-    assert out["checks_version"] == CHECKS_VERSION == "c2"
+    assert out["checks_version"] == CHECKS_VERSION == "c3"
     assert q["status"] == "answered" and q["outputs"]["kept"] == "first"
     assert "saved repair is unused" in q["note"]
     assert out["metrics"]["citations_first_pass"]["sentences_exempt"] == 1

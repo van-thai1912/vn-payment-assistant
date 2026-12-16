@@ -23,9 +23,14 @@ repair (only when a repair runs). A gate refusal ends after retrieve, an answer-
 answer. The demo turns these into steps; a callback that raises is logged and ignored. Only the
 query step's end event carries text from the question: the restored query, for display.
 
+The agent (Task 9, generation.agent, --pipeline agent) reuses these steps in a LangGraph graph: an
+understand step that also routes, tools, a corrective round and the gate on the documents route
+only. The classic pipeline (above) stays the default until the Task 9 decision.
+
 Usage:
-    uv run python -m generation.answer "câu hỏi" [--mode current|all] [--json] [--no-gate]
-        [--rerank] [--answer-effort low|medium] [--prompt a2|a3] [--device auto]
+    uv run python -m generation.answer "câu hỏi" [--pipeline classic|agent] [--mode current|all]
+        [--json] [--no-gate] [--no-followup] [--rerank] [--answer-effort low|medium]
+        [--prompt a2|a3|a3t] [--device auto]
 """
 
 from __future__ import annotations
@@ -56,6 +61,7 @@ from generation.prompts import (
     prompt_hash,
     provision_label,
     render_context,
+    render_tool_results,
     repair_messages,
 )
 from generation.query import QueryCache, QueryResult, rewrite_query
@@ -67,8 +73,14 @@ from retrieval.runtime import now_vn
 
 # The check rules: c1 (Task 5) = citation rules 1-5 and the number check; c2 (Task 6) = c1 with
 # the marker exemption: a sentence that names no provision and whose numbers all come from the
-# question, the restored query or today's date needs no [n].
-CHECKS_VERSION = "c2"
+# question, the restored query or today's date needs no [n]; c3 (Task 9) = c2 where a number may
+# also come from a tool result: tool results count like the question (a source for every
+# sentence, and the marker exemption), and an answer that rests on tool results alone (no context
+# chunk to cite) is not asked for a [n]; "khoản" before an amount ("khoản 20 triệu đồng") is a sum,
+# not a clause reference (guardrails.references). The classic reports are rescored under c3.
+CHECKS_VERSION = "c3"
+PIPELINES = ("classic", "agent")
+DEFAULT_PIPELINE = "classic"
 TOP_K = 8
 RERANK_TOP = 10
 RERANK_MAX_LENGTH = 512
@@ -117,6 +129,8 @@ class Source:
 
     @property
     def label(self) -> str:
+        if self.n == 0:  # a tool call (agent)
+            return f"{self.document}: {self.provision}"
         return f"[{self.n}] {self.document}, {self.provision}"
 
 
@@ -145,16 +159,21 @@ def check_answer(
     context: Sequence[ContextChunk],
     question_texts: Sequence[str],
     today: date,
+    tool_texts: Sequence[str] = (),
 ) -> Checks:
+    """The checks (CHECKS_VERSION). tool_texts: the rendered tool results, which count like the
+    question's numbers (c3); with tool results and no context, the answer needs no [n]."""
+    sources = [*question_texts, *tool_texts]
+    tool_only = bool(tool_texts) and not context
     return Checks(
         check_citations(
             output.answer,
             output.citations,
             context,
-            output.answerability,
-            exempt=question_numbers(question_texts, today),
+            None if tool_only else output.answerability,
+            exempt=question_numbers(sources, today),
         ),
-        check_numbers(output.answer, context, question_texts, today),
+        check_numbers(output.answer, context, sources, today),
     )
 
 
@@ -202,6 +221,12 @@ class AnswerResult:
     usage: dict[str, Any] = field(default_factory=dict)
     outputs: dict[str, Any] = field(default_factory=dict)  # parsed model outputs, first and repair
     error: str | None = None
+    # Task 9 (the agent; empty for the classic pipeline):
+    pipeline: str = "classic"
+    route: dict[str, Any] = field(default_factory=dict)  # route, tool, raw output
+    corrective: dict[str, Any] = field(default_factory=dict)  # blocks added and the follow-up
+    tool_calls: list[dict[str, Any]] = field(default_factory=list)
+    retrieved_k: int | None = None  # how many context entries retrieval gave (before additions)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -221,6 +246,7 @@ CONTEXT_META = (
     "doc_status",
     "effective_from",
     "repealed",
+    "added_by",  # the agent's corrective step: appendix_link, reference_link or followup
 )
 
 
@@ -346,6 +372,72 @@ def build_sources(output: AnswerOutput, context: Sequence[ContextChunk]) -> list
             )
         )
     return sources
+
+
+def tool_summary(name: str, args: dict[str, Any], result: dict[str, Any]) -> str:
+    """One line for the source list: '15.000.000 đồng, 20%/năm, 6 tháng, trả góp đều'."""
+    from generation.prompts import LIMIT_KIND_LABELS, vn_amount, vn_date, vn_rate
+
+    def amount(key: str) -> str | None:
+        value = args.get(key)
+        return vn_amount(value) if isinstance(value, int) and not isinstance(value, bool) else None
+
+    def rate() -> str | None:
+        value = args.get("annual_rate_percent")
+        return vn_rate(str(value)) if isinstance(value, int | float) else None
+
+    if name == "calc_installment":
+        methods = {
+            "equal_payment": "trả góp đều",
+            "declining_balance": "trả gốc đều",
+            "flat_rate": "lãi phẳng",
+        }
+        months = args.get("months")
+        parts = [
+            amount("principal"),
+            rate(),
+            f"{months} tháng" if isinstance(months, int) else None,
+            methods.get(str(args.get("method")), args.get("method")),
+        ]
+    elif name == "calc_savings_interest":
+        months, days = args.get("months"), args.get("days")
+        term = f"{months} tháng" if months is not None else f"{days} ngày"
+        parts = [amount("deposit"), rate(), term]
+    elif name == "check_limit":
+        kind = LIMIT_KIND_LABELS.get(str(args.get("limit_kind")), args.get("limit_kind"))
+        day = result.get("as_of") or args.get("as_of")
+        used, planned = amount("used_this_month"), amount("planned_amount")
+        parts = [
+            str(kind).split(" (")[0],
+            f"đã dùng {used}" if used else None,
+            f"sắp chi {planned}" if planned else None,
+            f"ngày {vn_date(day)}" if day else None,
+        ]
+    else:
+        parts = [", ".join(f"{k}={v}" for k, v in args.items())]
+    text = ", ".join(str(p) for p in parts if p)
+    if not result.get("ok"):
+        text += f" (lỗi: {result.get('message')})"
+    return text
+
+
+def tool_sources(calls: Sequence[dict[str, Any]]) -> list[Source]:
+    """One source entry per tool call (n 0, no chunk), after the cited chunks."""
+    out = []
+    for call in calls:
+        summary = tool_summary(call["name"], call.get("args") or {}, call.get("result") or {})
+        out.append(
+            Source(
+                n=0,
+                chunk_id=f"tool:{call['name']}",
+                document="Công cụ tính toán",
+                provision=f"{call['name']}, {summary}",
+                status="",
+                effective_from=None,
+                url=None,
+            )
+        )
+    return out
 
 
 def citation_flags(output: AnswerOutput, context: Sequence[ContextChunk]) -> list[dict[str, Any]]:
@@ -565,10 +657,33 @@ class AnswerPipeline:
             result.answerability = "none"
             return self._finish(result, recorder, started)
 
-        question_texts = [question, query.query]
+        self._respond(result, question, query.query, context, today, recorder, timings, on_stage)
+        return self._finish(result, recorder, started)
+
+    def _respond(
+        self,
+        result: AnswerResult,
+        question: str,
+        query_text: str,
+        context: Sequence[ContextChunk],
+        today: date,
+        recorder: UsageRecorder,
+        timings: dict[str, float],
+        on_stage: StageCallback | None,
+        *,
+        prompt: str | None = None,
+        tool_calls: Sequence[dict[str, Any]] = (),
+    ) -> None:
+        """The answer call, the checks, at most one repair, and the result's answer fields. With
+        tool calls (the agent), their rendered results go into <ket_qua_cong_cu>, count like the
+        question in the checks (c3) and are listed after the cited chunks."""
+        prompt = prompt or self.answer_prompt
+        tool_results = render_tool_results(tool_calls) if tool_calls else None
+        tool_texts = [str(call.get("rendered") or "") for call in tool_calls]
+        question_texts = [question, query_text]
         _emit(on_stage, "answer", "start")
         step = time.perf_counter()
-        messages = answer_messages(question, query.query, context, today, self.answer_prompt)
+        messages = answer_messages(question, query_text, context, today, prompt, tool_results)
         first = self._call(messages, "answer", recorder)
         timings["answer"] = _ms(step)
         if not isinstance(first.parsed, AnswerOutput):
@@ -587,7 +702,7 @@ class AnswerPipeline:
                     "ms": timings["answer"],
                 },
             )
-            return self._finish(result, recorder, started)
+            return
 
         first_out: AnswerOutput = first.parsed
         _emit(
@@ -603,7 +718,7 @@ class AnswerPipeline:
         )
         _emit(on_stage, "check", "start")
         step = time.perf_counter()
-        first_checks = check_answer(first_out, context, question_texts, today)
+        first_checks = check_answer(first_out, context, question_texts, today, tool_texts)
         timings["checks"] = _ms(step)
         result.outputs = {"first": first_out.model_dump(), "repair": None}
         repair_out: AnswerOutput | None = None
@@ -615,19 +730,20 @@ class AnswerPipeline:
             step = time.perf_counter()
             messages = repair_messages(
                 question,
-                query.query,
+                query_text,
                 context,
                 today,
                 first_out.model_dump(),
                 first_checks.problems()[:MAX_PROBLEMS],
-                self.answer_prompt,
+                prompt,
+                tool_results,
             )
             repair = self._call(messages, "repair", recorder)
             timings["repair"] = _ms(step)
             if isinstance(repair.parsed, AnswerOutput):
                 repair_out = repair.parsed
                 step = time.perf_counter()
-                repair_checks = check_answer(repair_out, context, question_texts, today)
+                repair_checks = check_answer(repair_out, context, question_texts, today, tool_texts)
                 timings["checks"] += _ms(step)
                 result.outputs["repair"] = repair_out.model_dump()
             else:
@@ -657,9 +773,8 @@ class AnswerPipeline:
         result.status = status
         result.answer = output.answer
         result.answerability = output.answerability
-        result.sources = build_sources(output, context)
+        result.sources = build_sources(output, context) + tool_sources(tool_calls)
         result.citations = citation_flags(output, context)
-        return self._finish(result, recorder, started)
 
     def _finish(
         self, result: AnswerResult, recorder: UsageRecorder, started: float
@@ -672,46 +787,79 @@ class AnswerPipeline:
 # --- default pipeline for the demo and the CLI -------------------------------------------------
 
 
+DEFAULT_GATE = "default"  # load_pipeline: the pipeline's own threshold
+
+
 def load_pipeline(
     device: str = "auto",
     *,
+    pipeline: str = "classic",
     rerank: bool = False,
     answer_effort: str | None = None,
-    gate_threshold: float | None = GATE_THRESHOLD,
+    gate_threshold: float | str | None = DEFAULT_GATE,
     run: str = "answer",
     limiter: RequestLimiter | None = None,
     warm_up: bool = True,
     read_only_cache: bool = False,
-    answer_prompt: str = ANSWER_PROMPT_VERSION,
+    answer_prompt: str | None = None,
+    followup: bool | None = None,
 ) -> AnswerPipeline:
     """Load the structured index, bge-m3 (and the reranker when asked) and the chat models.
     With warm_up, the models are loaded and run once here, not on the first question. With
-    read_only_cache, the query step uses the cache but stores no new question text."""
+    read_only_cache, the query step uses the cache but stores no new question text.
+
+    pipeline: "classic" (the default here) or "agent" (generation.agent, which also loads the
+    article store for get_article; `followup` switches its graded follow-up, default per the
+    Task 9 decision). gate_threshold and answer_prompt are the pipeline's own unless given; a
+    gate_threshold of None turns the gate off."""
     from ingestion.metadata import load_metadata
     from retrieval.embedder import Embedder
     from retrieval.hybrid import RetrievalIndex
     from retrieval.reranker import Reranker
 
+    if pipeline not in PIPELINES:
+        raise ValueError(f"pipeline must be one of {PIPELINES}, not {pipeline!r}")
     metadata = load_metadata()
     embedder = Embedder(device=device)
     index = RetrievalIndex.load("structured", metadata=metadata, embedder=embedder)
     reranker = Reranker(device=device) if rerank else None
-    pipeline = AnswerPipeline(
-        index,
-        embedder,
-        metadata=metadata,
-        query_cache=QueryCache(read_only=read_only_cache),
-        gate_threshold=gate_threshold,
-        rerank=rerank,
-        reranker=reranker,
-        answer_effort=answer_effort,
-        recorder=UsageRecorder(run_id(run)),
-        limiter=limiter,
-        answer_prompt=answer_prompt,
-    )
+    common: dict[str, Any] = {
+        "metadata": metadata,
+        "query_cache": QueryCache(read_only=read_only_cache),
+        "rerank": rerank,
+        "reranker": reranker,
+        "answer_effort": answer_effort,
+        "recorder": UsageRecorder(run_id(run)),
+        "limiter": limiter,
+    }
+    built: AnswerPipeline
+    if pipeline == "agent":
+        from generation.agent import AGENT_GATE_THRESHOLD, FOLLOWUP_DEFAULT, AgentPipeline
+        from generation.prompts import AGENT_ANSWER_PROMPT_VERSION
+        from tools.articles import ArticleStore
+
+        threshold = AGENT_GATE_THRESHOLD if gate_threshold == DEFAULT_GATE else gate_threshold
+        built = AgentPipeline(
+            index,
+            embedder,
+            store=ArticleStore.load(metadata=metadata),
+            followup=FOLLOWUP_DEFAULT if followup is None else followup,
+            gate_threshold=threshold,  # type: ignore[arg-type]
+            answer_prompt=answer_prompt or AGENT_ANSWER_PROMPT_VERSION,
+            **common,
+        )
+    else:
+        threshold = GATE_THRESHOLD if gate_threshold == DEFAULT_GATE else gate_threshold
+        built = AnswerPipeline(
+            index,
+            embedder,
+            gate_threshold=threshold,  # type: ignore[arg-type]
+            answer_prompt=answer_prompt or ANSWER_PROMPT_VERSION,
+            **common,
+        )
     if warm_up:
-        pipeline.warm_up()
-    return pipeline
+        built.warm_up()
+    return built
 
 
 _DEFAULT: AnswerPipeline | None = None
@@ -719,12 +867,13 @@ _DEFAULT_LOCK = threading.Lock()
 
 
 def default_pipeline() -> AnswerPipeline:
-    """The demo's pipeline, loaded once: reranker off, the gate on, and a read-only query cache,
-    so no question text is written to disk."""
+    """The demo's pipeline, loaded once: the classic pipeline (the demo moves to the agent in
+    Task 10), reranker off, the gate on, and a read-only query cache, so no question text is
+    written to disk."""
     global _DEFAULT
     with _DEFAULT_LOCK:
         if _DEFAULT is None:
-            _DEFAULT = load_pipeline(run="demo", read_only_cache=True)
+            _DEFAULT = load_pipeline(pipeline="classic", run="demo", read_only_cache=True)
         return _DEFAULT
 
 
@@ -764,11 +913,26 @@ def format_result(result: AnswerResult) -> str:
         )
     else:
         lines.append(f"gate: not calibrated (dense top-1 cosine {gate.get('top1_cosine')})")
+    if result.pipeline == "agent":
+        route = result.route
+        lines.append(f"route: {route.get('route')} | tool hint: {route.get('tool')}")
+        corrective = result.corrective
+        for block in corrective.get("added", []):
+            lines.append(f"added [{block['n']}] {block['chunk_id']} ({block['source']})")
+        followup = corrective.get("followup") or {}
+        if followup.get("ran"):
+            lines.append(
+                f"follow-up: complete={followup.get('complete')} query={followup.get('query')!r}"
+            )
+        for call in result.tool_calls:
+            verdict = "ok" if call["result"].get("ok") else call["result"].get("error")
+            lines.append(f"tool {call['name']} {json.dumps(call['args'], ensure_ascii=False)}"
+                         f" -> {verdict}")  # fmt: skip
     lines += [f"status: {result.status} | answerability: {result.answerability}", "", result.answer]
     if result.sources:
         lines += ["", "Nguồn:"]
         for s in result.sources:
-            lines.append(f"{s.label} ({s.status})")
+            lines.append(f"{s.label} ({s.status})" if s.status else s.label)
     if result.checks:
         lines += ["", f"checks, first pass: {_check_line(result.checks['first'])}"]
         if result.outputs.get("repair") is not None:
@@ -794,20 +958,28 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description="Answer one question with citations")
     parser.add_argument("question")
+    parser.add_argument("--pipeline", choices=PIPELINES, default=DEFAULT_PIPELINE)
     parser.add_argument("--mode", choices=MODES, default=None, help="override the query step")
     parser.add_argument("--json", action="store_true", help="print the whole result as JSON")
     parser.add_argument("--no-gate", action="store_true", help="answer even below the gate")
+    parser.add_argument(
+        "--no-followup", action="store_true", help="agent: no graded follow-up retrieval"
+    )
     parser.add_argument("--rerank", action="store_true", help="rerank the top 10 (slow on CPU)")
     parser.add_argument("--answer-effort", choices=("low", "medium", "high"), default=None)
-    parser.add_argument("--prompt", choices=ANSWER_PROMPT_VERSIONS, default=ANSWER_PROMPT_VERSION)
+    parser.add_argument(
+        "--prompt", choices=ANSWER_PROMPT_VERSIONS, default=None, help="default: the pipeline's"
+    )
     parser.add_argument("--device", default="auto")
     args = parser.parse_args(argv)
     pipeline = load_pipeline(
         args.device,
+        pipeline=args.pipeline,
         rerank=args.rerank,
         answer_effort=args.answer_effort,
         run="cli",
         answer_prompt=args.prompt,
+        followup=False if args.no_followup else None,
     )
     print(f"models loaded and warmed up in {pipeline.load_seconds} s", file=sys.stderr)
     result = pipeline.answer(args.question, mode=args.mode, gate=not args.no_gate)

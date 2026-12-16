@@ -6,12 +6,20 @@ One structured call (role "query") returns QueryOutput{query, mode}:
 - mode: "current", or "all" only for questions about what applied before a change, or that compare
   before and after.
 
+The agent's understand step (understand_query, prompt q2, Task 9) is the same single call with two
+more fields, UnderstandOutput{query, mode, route, tool}:
+- route: "documents", "calculation" (a tool computes the answer) or "out_of_scope";
+- tool: the calculator a calculation needs (calc_installment, calc_savings_interest, check_limit),
+  "none" otherwise. A calculation without a tool is read as documents, and a tool on another route
+  is dropped, so the two fields always agree.
+
 Today's date (Asia/Saigon) goes in the prompt. On any failure (an API error, a refusal, a parse
 error, an empty query, or one over 3× the question's length) the step falls back to the raw
-question and "current". Successful results are cached in sqlite (data/processed/query_cache.sqlite,
-git-ignored) by question text, model and prompt version, so reruns cost nothing for this step;
-the date is not part of the key. The demo opens the cache read-only: it uses the cached results
-but stores no new question text.
+question and "current" (and, for q2, route documents: a failure never refuses a question).
+Successful results are cached in sqlite (data/processed/query_cache.sqlite, git-ignored) by
+question text, model and prompt version, so reruns cost nothing for this step; the date is not
+part of the key. q2 rows also store the route and the tool. The demo opens the cache read-only: it
+uses the cached results but stores no new question text.
 """
 
 from __future__ import annotations
@@ -28,12 +36,19 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 from generation.llm import RequestLimiter, structured_call
-from generation.prompts import QUERY_PROMPT_VERSION, query_messages
+from generation.prompts import (
+    QUERY_PROMPT_VERSION,
+    UNDERSTAND_PROMPT_VERSION,
+    query_messages,
+    understand_messages,
+)
 from retrieval.runtime import ROOT, now_vn
 from retrieval.text_norm import nfc
 
 QUERY_CACHE_PATH = ROOT / "data" / "processed" / "query_cache.sqlite"
 MAX_GROWTH = 3  # a rewrite longer than 3× the question (+50 characters) is rejected
+ROUTES = ("documents", "calculation", "out_of_scope")
+ROUTE_TOOLS = ("calc_installment", "calc_savings_interest", "check_limit")
 
 
 class QueryOutput(BaseModel):
@@ -43,6 +58,16 @@ class QueryOutput(BaseModel):
     )
     mode: Literal["current", "all"] = Field(
         description='"all" only for before/after questions, otherwise "current"'
+    )
+
+
+class UnderstandOutput(QueryOutput):
+    route: Literal["documents", "calculation", "out_of_scope"] = Field(
+        description='"calculation" when a tool must compute the answer, "out_of_scope" only when'
+        ' clearly outside the documents, otherwise "documents"'
+    )
+    tool: Literal["calc_installment", "calc_savings_interest", "check_limit", "none"] = Field(
+        description='The calculator a calculation needs; "none" for the other routes'
     )
 
 
@@ -56,6 +81,9 @@ class QueryResult:
     latency_ms: float = 0.0
     model: str | None = None
     prompt_version: str = QUERY_PROMPT_VERSION
+    route: str | None = None  # q2 only: documents, calculation or out_of_scope
+    tool: str | None = None  # q2 only: the calculator of a calculation
+    route_raw: dict[str, str] | None = None  # q2: what the model said, before agreement
 
     @property
     def cached(self) -> bool:
@@ -93,6 +121,12 @@ class QueryCache:
             " prompt_version TEXT NOT NULL, query TEXT NOT NULL, mode TEXT NOT NULL,"
             " created_at TEXT NOT NULL)"
         )
+        # Task 9: the understand step (q2) also stores its route and tool; older files get the
+        # two columns, empty for their q1 rows.
+        columns = {row[1] for row in self._conn.execute("PRAGMA table_info(query_cache)")}
+        for column in ("route", "tool"):
+            if column not in columns:
+                self._conn.execute(f"ALTER TABLE query_cache ADD COLUMN {column} TEXT")
         self._conn.commit()
 
     @staticmethod
@@ -115,12 +149,42 @@ class QueryCache:
             return None
         return (row[0], row[1]) if row else None
 
-    def put(self, question: str, model: str, prompt_version: str, query: str, mode: str) -> None:
+    def get_understanding(
+        self, question: str, model: str, prompt_version: str
+    ) -> tuple[str, str, str, str] | None:
+        """(query, mode, route, tool) of a q2 row; None for a miss or a row without a route."""
+        if self._conn is None:
+            return None
+        try:
+            with self._lock:
+                row = self._conn.execute(
+                    "SELECT query, mode, route, tool FROM query_cache WHERE key = ?",
+                    [self.key(question, model, prompt_version)],
+                ).fetchone()
+        except sqlite3.OperationalError:  # a read-only file without the table or the columns
+            if not self.read_only:
+                raise
+            return None
+        if row is None or row[2] is None:
+            return None
+        return row[0], row[1], row[2], row[3]
+
+    def put(
+        self,
+        question: str,
+        model: str,
+        prompt_version: str,
+        query: str,
+        mode: str,
+        route: str | None = None,
+        tool: str | None = None,
+    ) -> None:
         if self.read_only or self._conn is None:
             return
         with self._lock:
             self._conn.execute(
-                "INSERT OR REPLACE INTO query_cache VALUES (?, ?, ?, ?, ?, ?, ?)",
+                "INSERT OR REPLACE INTO query_cache (key, question, model, prompt_version, query,"
+                " mode, created_at, route, tool) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 [
                     self.key(question, model, prompt_version),
                     nfc(question).strip(),
@@ -129,6 +193,8 @@ class QueryCache:
                     query,
                     mode,
                     now_vn().isoformat(timespec="seconds"),
+                    route,
+                    tool,
                 ],
             )
             self._conn.commit()
@@ -202,4 +268,74 @@ def rewrite_query(
         cache.put(question, model, QUERY_PROMPT_VERSION, query, output.mode)
     return QueryResult(
         question, query, output.mode, "llm", latency_ms=result.latency_ms, model=model
+    )
+
+
+def agree(route: str, tool: str | None) -> tuple[str, str | None]:
+    """Make the route and the tool consistent: a calculation names a calculator (else it is read
+    as documents), and the other routes name none."""
+    if route == "calculation" and tool in ROUTE_TOOLS:
+        return route, tool
+    if route == "out_of_scope":
+        return route, None
+    return "documents", None
+
+
+def understand_query(
+    question: str,
+    chat: Any,
+    *,
+    cache: QueryCache | None = None,
+    recorder: Any = None,
+    today: date | None = None,
+    limiter: RequestLimiter | None = None,
+    **call_options: Any,
+) -> QueryResult:
+    """The agent's understand step (q2): the query step plus the route and the tool. Never raises:
+    a failure falls back to the raw question, "current" and the documents route."""
+    question = nfc(question).strip()
+    model = model_name(chat)
+    version = UNDERSTAND_PROMPT_VERSION
+    started = time.perf_counter()
+    if cache is not None:
+        hit = cache.get_understanding(question, model, version)
+        if hit is not None:
+            ms = round((time.perf_counter() - started) * 1000.0, 1)
+            route, tool = agree(hit[2], hit[3])
+            return QueryResult(question, hit[0], hit[1], "cache", latency_ms=ms, model=model,
+                               prompt_version=version, route=route, tool=tool,
+                               route_raw={"route": hit[2], "tool": hit[3]})  # fmt: skip
+    result = structured_call(
+        chat,
+        UnderstandOutput,
+        understand_messages(question, today or now_vn().date()),
+        recorder=recorder,
+        stage="query",
+        role="query",
+        limiter=limiter,
+        **call_options,
+    )
+    error = result.error
+    output = result.parsed if isinstance(result.parsed, UnderstandOutput) else None
+    if output is not None and error is None:
+        error = check_rewrite(question, output)
+    if output is None or error is not None:
+        return QueryResult(question, question, "current", "fallback", error=error or "no output",
+                           latency_ms=result.latency_ms, model=model, prompt_version=version,
+                           route="documents", tool=None)  # fmt: skip
+    query = nfc(output.query).strip()
+    route, tool = agree(output.route, output.tool)
+    if cache is not None:
+        cache.put(question, model, version, query, output.mode, output.route, output.tool)
+    return QueryResult(
+        question,
+        query,
+        output.mode,
+        "llm",
+        latency_ms=result.latency_ms,
+        model=model,
+        prompt_version=version,
+        route=route,
+        tool=tool,
+        route_raw={"route": output.route, "tool": output.tool},
     )

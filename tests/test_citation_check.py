@@ -95,6 +95,14 @@ def test_common_words_are_not_references():
         assert not [r for r in find_references(text) if r.pairs or r.raw.startswith("điểm")]
 
 
+def test_a_sum_of_money_after_khoan_is_not_a_clause():
+    """Checks c3 (Task 9): "khoản 20 triệu đồng" is a sum, so the sentence names no provision."""
+    for text in ("thêm khoản 20 triệu đồng", "khoản 2.000.000 đồng", "khoản 5% lãi", "khoản 3tr"):
+        assert not [r for r in find_references(text) if r.pairs or r.raw.startswith("khoản")]
+    found = [pair for ref in find_references("khoản 2,3 Điều 12") for pair in ref.pairs]
+    assert found == [("12", "2"), ("12", "3")]
+
+
 def test_appendices_and_masking():
     [ref] = find_references("Phụ lục 01 và 02")
     assert ref.appendices == ["01", "02"]

@@ -9,6 +9,10 @@ FakeJSONChatModel answers each call with the next queued item:
 It keeps the messages of every call, reports usage_metadata and a model name (so the usage
 recorder prices it), and implements with_structured_output(method="json_schema",
 include_raw=True) the way ChatAnthropic returns it: {"raw", "parsed", "parsing_error"}.
+
+bind_tools(tools, tool_choice=...) works too (Task 9): the bound tools and tool_choice of each call
+are kept in `bound`, and a queued {"tool_calls": [{"name", "args"}, ...]} becomes an AIMessage
+with those tool calls (ids call_1, call_2, ...) and stop reason tool_use.
 """
 
 from __future__ import annotations
@@ -27,6 +31,7 @@ from pydantic import BaseModel, Field
 class FakeJSONChatModel(BaseChatModel):
     responses: list[Any] = Field(default_factory=list)
     calls: list[list[BaseMessage]] = Field(default_factory=list)
+    bound: list[dict[str, Any]] = Field(default_factory=list)
     model_name: str = "claude-haiku-5-5"
     input_tokens: int = 1000
     output_tokens: int = 200
@@ -53,6 +58,8 @@ class FakeJSONChatModel(BaseChatModel):
         **kwargs: Any,
     ) -> ChatResult:
         self.calls.append(list(messages))
+        if "tools" in kwargs:
+            self.bound.append({"tools": kwargs["tools"], "tool_choice": kwargs.get("tool_choice")})
         if not self.responses:
             raise RuntimeError("FakeJSONChatModel has no queued response left")
         item = self.responses.pop(0)
@@ -60,6 +67,23 @@ class FakeJSONChatModel(BaseChatModel):
             item = item(messages)
         if isinstance(item, BaseException):
             raise item
+        if isinstance(item, dict) and "tool_calls" in item:
+            calls = [
+                {"name": c["name"], "args": c.get("args", {}), "id": f"call_{i}",
+                 "type": "tool_call"}
+                for i, c in enumerate(item["tool_calls"], start=1)
+            ]  # fmt: skip
+            message = AIMessage(
+                content=item.get("text", ""),
+                tool_calls=calls,
+                usage_metadata={
+                    "input_tokens": self.input_tokens,
+                    "output_tokens": self.output_tokens,
+                    "total_tokens": self.input_tokens + self.output_tokens,
+                },
+                response_metadata={"model_name": self.model_name, "stop_reason": "tool_use"},
+            )
+            return ChatResult(generations=[ChatGeneration(message=message)])
         if isinstance(item, BaseModel):
             text = item.model_dump_json()
         elif isinstance(item, dict | list):
@@ -76,6 +100,9 @@ class FakeJSONChatModel(BaseChatModel):
             response_metadata={"model_name": self.model_name, "stop_reason": "end_turn"},
         )
         return ChatResult(generations=[ChatGeneration(message=message)])
+
+    def bind_tools(self, tools: Any, *, tool_choice: Any = None, **kwargs: Any) -> Any:
+        return self.bind(tools=list(tools), tool_choice=tool_choice, **kwargs)
 
     def with_structured_output(
         self,
