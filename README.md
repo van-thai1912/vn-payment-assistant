@@ -9,26 +9,34 @@ questions the documents do not cover.
 This is phase 1 (core) of a portfolio project: retrieval, cited answers, guardrails, evaluation
 and a local demo.
 
-![The demo answers five questions: the monthly e-wallet limit, a question typed without diacritics, a before/after question, a partial answer and an out-of-scope refusal](docs/demo.gif)
+![The demo answers five questions: the monthly e-wallet limit, a question typed without diacritics, whether a decree has been amended and from when, a partial answer and an out-of-scope refusal](docs/demo.gif)
 
 *The Chainlit demo (`uv run chainlit run app/ui.py`), recorded with `scripts/record_demo.py`;
 waiting time is cut.*
 
 ## Key results
 
-Test set v1: 50 questions written for this project (42 in scope, 8 out of scope). Read them with
-the [caveats](#evaluation).
+Two test sets written for this project; read them with the [caveats](#evaluation).
 
-| measure | result |
-|---|---|
-| retrieval, `hybrid_noaccent` without a reranker | Hit@5 0.93, R@5 0.82, MRR@10 0.81 |
-| out-of-scope questions refused | 8 of 8 (4 by the retrieval gate, before any answer call) |
-| in-scope questions answered | 42 of 42; the 4 partial ones labelled partial |
-| answers passing every rule-based check | 0.82 on the first pass, 0.92 after at most one repair |
-| numbers in the answers found in their sources | 110 of 110 |
-| RAGAS faithfulness / context recall | 0.86 / 0.90 (the judge is the generator's model) |
-| latency of a whole question, p50 / p95 | 11.0 s / 31.0 s (retrieval: 0.12 s on a laptop CPU) |
-| API cost per question | $0.0027 (Claude Haiku 5.5) |
+- **v1 (development set):** 50 questions, 42 in scope and 8 out of scope. Prompts, chunking and the
+  gate were tuned on it.
+- **v2 (held out):** 20 questions, 17 in scope and 3 out of scope. They were written and checked by
+  hand before any result on them existed, then run once per configuration. Nothing was changed
+  because of a v2 result.
+
+| measure | v1 (development) | v2 (held out) |
+|---|---|---|
+| retrieval, `hybrid_noaccent` without a reranker: Hit@5 / R@5 / MRR@10 | 0.90 / 0.83 / 0.83 | 0.88 / 0.68 / 0.68 |
+| out-of-scope questions refused | 8 of 8 (4 by the retrieval gate, before any answer call) | 3 of 3 (all by the gate) |
+| in-scope questions answered; partial ones labelled partial | 42 of 42; 4 of 4 | 17 of 17, but the gate would have refused 1; 2 of 2 |
+| answers that should be full but are labelled partial | 11 of 38 | 7 of 15 (in each, a gold provision was missing from the context) |
+| answers passing every rule-based check: first pass / after at most one repair | 0.84 / 0.96 | 0.85 / 1.00 |
+| RAGAS faithfulness / context recall (the judge is the generator's model) | 0.85 / 0.88 | 0.84 / 0.69 |
+| latency of a whole question, p50 / p95 (retrieval on a laptop CPU: 0.2–0.3 s of it) | 10.2 s / 19.9 s | 12.4 s / 30.0 s |
+| API cost per question (Claude Haiku 5.5) | $0.0025 | $0.0028 |
+
+The v1 answers ran with the query step's results already in its cache, so the v1 latency and
+cost leave out the query call. On v2 that call took about 1.3 s (p50) and $0.0002 per question.
 
 ## Example
 
@@ -93,9 +101,11 @@ flowchart TD
    answer call.
 4. **Answer.** Claude Haiku 5.5 (effort medium) answers only from the numbered chunks, puts [n]
    after each claim, copies a word-for-word quote from each cited chunk and labels the answer
-   full, partial or none. It corrects a false premise first and gives both versions, with their
-   dates, for before/after questions. The source list under the answer is built by code from
-   chunk metadata, never by the model.
+   full, partial or none. It says what the documents do not cover only for parts of the question
+   itself, and labels the answer partial only when such a part is left unanswered (prompt a3; see
+   [design decision 8](#8-a-rule-against-over-hedging-tested-on-held-out-questions)). It corrects
+   a false premise first and gives both versions, with their dates, for before/after questions.
+   The source list under the answer is built by code from chunk metadata, never by the model.
 5. **Checks and one repair.** See [design decision 6](#6-rule-based-checks-with-one-repair).
 
 Every chat model comes from one factory (`generation/llm.py`). Claude Haiku 5.5 rejects
@@ -134,17 +144,23 @@ The dates and statuses come from `data/metadata.yaml`; the files were retrieved 
 
 A chunk is one article (*Điều*), split by clause (*khoản*) when the article is over 1,800
 characters and between points (*điểm*) when a clause is over 2,500, and it starts with a
-breadcrumb: document > chapter > section > article. Compared with fixed windows of about 1,200
-characters over the same texts, with the same retriever, R@5 is 0.82 against 0.76 and MRR@10
-0.81 against 0.71 on the 42 in-scope questions. The paired bootstrap intervals include zero
-(R@5 +0.059 [−0.036, +0.167]; MRR@10 +0.096 [−0.017, +0.209]), so on 42 questions this is a
-trend rather than proof. The deciding reason is that a chunk is a citable unit: an [n] points to
-an article and clause, and the citation check can test the article that a sentence names.
+breadcrumb: document > chapter > section > article. It was compared with fixed windows of about
+1,200 characters over the same texts, using the same retriever:
+
+| test set | R@5, structured vs fixed | MRR@10, structured vs fixed | paired bootstrap, R@5 | paired bootstrap, MRR@10 |
+|---|---|---|---|---|
+| v1, 42 in scope | 0.83 vs 0.75 | 0.83 vs 0.72 | +0.083 [+0.000, +0.179] | +0.103 [−0.004, +0.209] |
+| v2, 17 in scope, held out | 0.68 vs 0.63 | 0.68 vs 0.69 | +0.049 [−0.098, +0.216] | −0.007 [−0.232, +0.212] |
+
+On the held-out questions the difference shrinks to nothing measurable. The deciding reason is
+that a chunk is a citable unit: an [n] points to an article and clause, and the citation check
+can test the article that a sentence names.
 
 ### 2. No reranker
 
-bge-reranker-v2-m3 over the fused candidates adds nothing measurable on this test set: R@5
-+0.000 [−0.083, +0.083] and MRR@10 −0.020 [−0.110, +0.068], reranked minus not. It would also
+bge-reranker-v2-m3 over the fused candidates adds nothing measurable on test set v1: R@5
++0.000 [−0.083, +0.083] and MRR@10 −0.020 [−0.110, +0.068], reranked minus not (measured on a
+T4 before the table change of decision 7; the later runs leave the reranker out). It would also
 be by far the slowest stage. On the laptop CPU (an i5-1240P) it takes 79–94 s per question over
 all ~50 candidates, and still 19.5–24.0 s for the top 10 at 512 tokens. Retrieval without it
 takes 0.12 s (p50). On a T4 GPU it takes 6.4 s and 1.0 s. It stays available as an option
@@ -154,20 +170,21 @@ takes 0.12 s (p50). On a T4 GPU it takes 6.4 s and 1.0 s. It stays available as 
 
 Vietnamese words are often two or three syllables ("ví điện tử"). BM25 over syllables plus
 adjacent-syllable bigrams beat word segmentation with pyvi: R@5 0.65 against 0.54 and MRR@10
-0.61 against 0.54, BM25 alone. pyvi was dropped.
+0.61 against 0.54, BM25 alone on test set v1 (before the table change). pyvi was dropped.
 
 ### 4. Accent-free routing and diacritic restoration
 
 Many users type without diacritics ("vdt co dc ck …"). Two measures:
 
 - **Accent-free routing.** BM25 has a second, accent-free index, and a query without diacritics
-  goes to it. In hybrid retrieval this raises Hit@1 from 0.71 to 0.74 and MRR@10 from 0.79 to
-  0.81 overall, and MRR@10 on the five no-diacritics questions from 0.12 to 0.29.
-- **Restoring diacritics.** This helps much more. When those five questions are given with their
+  goes to it. In hybrid retrieval on test set v1 this raises Hit@1 from 0.76 to 0.79 and MRR@10
+  from 0.81 to 0.83 overall, and MRR@10 on the five no-diacritics questions from 0.12 to 0.27. On
+  the two no-diacritics questions of the held-out test set v2, R@5 goes from 0.00 to 0.75.
+- **Restoring diacritics.** This helps much more. When the five v1 questions are given with their
   diacritics, the reranked retriever goes from R@5 0.50 and MRR@10 0.44 to 0.90 and 1.00. So the
-  query step restores diacritics and expands abbreviations before retrieval. On test set v1 it
-  restored all five exactly, left the 45 accented questions unchanged and picked the right mode
-  for 50 of 50.
+  query step restores diacritics and expands abbreviations before retrieval. It restored all
+  seven no-diacritics questions of both test sets exactly, left the 63 accented ones unchanged
+  and picked the right mode for all 70.
 
 ### 5. Two levels of refusal
 
@@ -179,6 +196,14 @@ including both off-domain ones, and refused none of the 42 in-scope ones. Near-d
 not cover, and label the answer full, partial or none. The model refused all 8 out-of-scope
 questions and answered all 42 in-scope ones. The threshold was picked on the same questions, so
 the gate's figures are optimistic.
+
+The held-out test set v2 shows the cost of that. The gate refused its 3 out-of-scope questions,
+whose top-1 scores were 0.522–0.557. It would also have refused an in-scope question about using
+a banking app on a rooted phone: its top-1 chunk was the right clause, but it scored 0.568. The
+evaluation answers every question with the gate off and records the gate's decision, so this
+answer was scored. In the demo the question would be refused. The threshold stays at 0.579,
+because v2 results change nothing; a threshold for the next phase needs more questions near the
+boundary.
 
 ### 6. Rule-based checks with one repair
 
@@ -205,12 +230,108 @@ tuổi"). On the same saved outputs of test set v1:
 
 Under c2, the live pipeline would have skipped 2 of the 11 repair calls of the full run.
 
+### 7. Tables rendered by row
+
+Phụ lục 01–04 of Circular 50/2024 are ruled tables:
+
+- **Phụ lục 01** gives each group of online transactions (Nhóm I.1–II.3) a row, with one cell per
+  transaction type A–D.
+- **Phụ lục 02** gives each type's minimum confirmation method, for individual and for
+  organisational customers.
+- **Phụ lục 03–04** do the same for online card payments (types E–G).
+
+In the plain-text extract a cell lost its column. A chunk said which transactions a group covers,
+but not which type a condition belongs to. In Task 5 the model hedged on all three v1 questions
+that ask for a type (q23, q36, q39).
+
+**The fix.**
+- The extractor reads the cell grid with PyMuPDF. Each cell's text comes from the same span
+  renderer as the body, so subscripts such as Tksth and footnote marks survive.
+- Each row is rendered as one line per labelled cell ("Nhóm I.3 – Giao dịch loại C: …"). An empty
+  cell reads "(để trống)".
+- Each appendix is chunked by row: one chunk per group in Phụ lục 01, one per type in Phụ lục 02
+  and 04, and one for Phụ lục 03's single row (15 chunks).
+- A chunk holds, in this order: its row, the appendix's intro line, its application dates and the
+  legend entries the row uses.
+- 2 of the 15 chunks are longer than bge-m3's 1,024 tokens (1,348 and 1,474 tokens). Because of
+  the order, only legend text falls outside the vector, and BM25 and the model read the whole
+  chunk.
+
+**Before → after on test set v1** (`hybrid_noaccent`, no reranker). The gold of the four appendix
+questions was rewritten for the new chunks, so that group compares the same evidence split two
+ways:
+
+| questions | Hit@5 | R@5 | MRR@10 |
+|---|---|---|---|
+| the 4 appendix questions | 1.00 → 0.50 | 0.50 → 0.38 | 0.48 → 0.38 |
+| the other 38 in-scope questions | 0.92 → 0.95 | 0.85 → 0.88 | 0.84 → 0.87 |
+
+- **What improved.** Prompt a2 was held fixed: Task 5's run on the old chunks against a run on the
+  new ones. Two of the three type questions now name the right type; none did before.
+  - q23 (Nhóm I.3): type C if the day's total G + T is at most 1.5 billion đồng, else D.
+  - q36 (Nhóm I.1): type A.
+- **What did not: the second hop.** The confirmation methods are in the Phụ lục 02 type chunks.
+  Those rank below the Phụ lục 01 groups and the articles on OTP.
+  - q23 and q36 name the type without its method; q36 even says type A has no minimum method.
+  - q39 does not find its group, because Nhóm I.2 was not retrieved. It reasons from Nhóm I.3
+    instead.
+- **The other questions did not get worse.** On the other 38, the paired bootstrap of R@5 is
+  +0.026 [+0.000, +0.079]. Three questions moved up; one gold unit moved from rank 9 to 10.
+- **Held out.** On test set v2 the five appendix questions reach Hit@5 0.80 and R@5 0.53; the other
+  12 questions reach 0.92 and 0.74. In all four that need a method, the Phụ lục 02 or 04 chunk is
+  missing from the top 10. The second-hop weakness holds out of sample.
+
+### 8. A rule against over-hedging, tested on held-out questions
+
+In Task 5, 19 of the 38 in-scope v1 answers that should be full were labelled partial. Most added
+a sentence on what the documents do not cover. Prompt a3 adds one generic rule to a2:
+
+- say what the documents do not cover only for parts of the question itself;
+- label an answer partial only when such a part is left unanswered.
+
+a3 was developed on v1. Answers vary between runs, so a decision rule was fixed before the full
+runs. a3 would replace a2 only if all of these held:
+
+- at least 5 fewer partial labels on those 38 questions;
+- more flips from partial to full than back;
+- no loss on the partial and out-of-scope questions;
+- at most one more answer failing the checks;
+- an answer call at most 20% slower.
+
+| | v1, a2 | v1, a3 | v2 held out, a2 | v2 held out, a3 |
+|---|---|---|---|---|
+| should be full but labelled partial | 18 of 38 | 11 of 38 | 10 of 15 | 7 of 15 |
+| … among those with every gold provision in the context | 12 of 31 | 5 of 31 | 2 of 6 | 0 of 6 |
+| flips, partial → full / full → partial | | 9 / 2 | | 3 / 0 |
+| partial questions labelled partial | 4 of 4 | 4 of 4 | 2 of 2 | 2 of 2 |
+| out-of-scope questions refused by the model | 8 of 8 | 8 of 8 | 3 of 3 | 3 of 3 |
+| answers passing every check after repair | 49 of 50 | 48 of 50 | 19 of 20 | 20 of 20 |
+| answer call, p50 | 10.5 s | 9.5 s | 11.3 s | 9.8 s |
+
+- **v1:** a3 met the rule and became the default.
+- **v2, held out:** a3 again labels fewer answers partial. It loses no partial or out-of-scope
+  question. The a2 run on v2 came after the a3 run and took the query step from the cache, so its
+  cost per question in the v2 answer section leaves out the query call.
+- **What remains:**
+  - On v2, every remaining partial label comes from a question whose context missed a gold
+    provision, so the label is honest about a gap in the retrieval.
+  - On v1, 5 answers with a complete context are still labelled partial. That is the
+    over-hedging left.
+
 ## Evaluation
 
-Both evaluations use test set v1: 50 questions written for this project from the chunk texts,
-with gold provisions, checked by hand. 42 are in scope (lookup, multi-hop, temporal, false
-premise, no diacritics, partial) and 8 out of scope (6 near-domain, 2 off-domain). Retrieval ran
-on a Kaggle T4; the answers ran on a laptop CPU with the Anthropic API.
+Two test sets, both written for this project from the chunk texts, with gold provisions, and
+checked by hand:
+
+- **v1, the development set:** 50 questions. 42 are in scope (lookup, multi-hop, temporal, false
+  premise, no diacritics, partial) and 8 out of scope (6 near-domain, 2 off-domain). Prompts,
+  chunking and the gate threshold were tuned on it.
+- **v2, held out:** 20 questions of the same types, 17 in scope and 3 out of scope. 5 of them need
+  an appendix table. They were written after the last change to the chunks and checked before
+  any result on them existed. Every configuration ran on them once, with no dry run, and nothing
+  was changed because of a v2 result.
+
+Retrieval and answers ran on a laptop CPU; the answers and RAGAS used the Anthropic API.
 
 Each report in `eval/reports/` records the commit it ran on (its `git` field). Those hashes
 predate publication: the history was rewritten before the first push to set the commit author,
@@ -218,10 +339,11 @@ and `docs/commit-map.txt` maps each old hash to the published one.
 
 Caveats:
 
-- **The test set is small.** One question moves an in-scope metric by 0.024, and the bootstrap
-  intervals below are wide.
-- **The gate threshold was picked on the same 50 questions,** so its refusal figures are
-  optimistic.
+- **The test sets are small.** One question moves an in-scope metric by 0.024 on v1 and by 0.059
+  on v2, and the bootstrap intervals below are wide.
+- **The gate threshold was picked on the 50 v1 questions,** so its v1 refusal figures are
+  optimistic. On v2 it refused all 3 out-of-scope questions, but it would also have refused 1 of
+  the 17 in-scope ones (see [design decision 5](#5-two-levels-of-refusal)).
 - **Answers vary a little between runs.** Claude Haiku 5.5 runs at its default sampling (the API
   accepts no temperature for it), so a rerun changes some answers, check results and RAGAS
   scores.
@@ -231,43 +353,59 @@ Caveats:
 <!-- retrieval-eval:start -->
 ### Retrieval evaluation (test set v1)
 
-50 verified questions (42 in scope, 8 out of scope), run on Tesla T4; report `eval/reports/retrieval_20261212-115959.json`. Tables generated by `uv run python -m eval.summary <report> --readme`.
+50 verified questions (42 in scope, 8 out of scope), run on the laptop CPU; report `eval/reports/retrieval_20261214-210712.json`. Tables generated by `uv run python -m eval.summary <report> --readme`.
 
 | config | index | mode | n | Hit@1 | Hit@5 | R@5 | R@10 | MRR@10 | nDCG@10 | total p50 ms | reranked pairs |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| `dense` | structured | per-question | 42 | 0.57 | 0.81 | 0.71 | 0.80 | 0.68 | 0.68 | 20 | – |
-| `bm25_syllable` | structured | per-question | 42 | 0.50 | 0.74 | 0.65 | 0.74 | 0.61 | 0.61 | 8 | – |
-| `bm25_pyvi` | structured | per-question | 42 | 0.45 | 0.64 | 0.54 | 0.62 | 0.54 | 0.51 | 3 | – |
-| `hybrid` | structured | per-question | 42 | 0.71 | 0.93 | 0.82 | 0.87 | 0.79 | 0.78 | 27 | – |
-| `hybrid_noaccent` | structured | per-question | 42 | 0.74 | 0.93 | 0.82 | 0.89 | 0.81 | 0.80 | 27 | – |
-| `hybrid_rerank` | structured | per-question | 42 | 0.67 | 0.88 | 0.79 | 0.83 | 0.75 | 0.74 | 6,408 | 50.5 |
-| `hybrid_rerank_noaccent` | structured | per-question | 42 | 0.71 | 0.90 | 0.82 | 0.85 | 0.79 | 0.77 | 6,473 | 50.6 |
-| `hybrid_noaccent@fixed` | fixed | per-question | 42 | 0.60 | 0.88 | 0.76 | 0.79 | 0.71 | 0.69 | 25 | – |
-| `hybrid_noaccent@current` | structured | current | 42 | 0.76 | 0.93 | 0.79 | 0.86 | 0.82 | 0.79 | 28 | – |
-| `hybrid_noaccent@all` | structured | all | 42 | 0.60 | 0.88 | 0.76 | 0.85 | 0.71 | 0.72 | 27 | – |
-| `hybrid_rerank_noaccent@top20` | structured | per-question | 42 | 0.69 | 0.93 | 0.83 | 0.90 | 0.78 | 0.78 | 3,280 | 20 |
-| `hybrid_rerank_noaccent@top10` | structured | per-question | 42 | 0.69 | 0.93 | 0.83 | 0.89 | 0.79 | 0.79 | 1,428 | 10 |
-| `hybrid_rerank_noaccent@top10_len512` | structured | per-question | 42 | 0.74 | 0.93 | 0.83 | 0.89 | 0.82 | 0.80 | 1,055 | 10 |
-| `hybrid_rerank_noaccent@accented_oracle` | structured | per-question | 42 | 0.79 | 0.95 | 0.87 | 0.90 | 0.85 | 0.83 | 6,356 | 49.9 |
+| `dense` | structured | per-question | 42 | 0.57 | 0.79 | 0.69 | 0.80 | 0.68 | 0.68 | 130 | – |
+| `bm25_syllable` | structured | per-question | 42 | 0.50 | 0.71 | 0.64 | 0.72 | 0.60 | 0.60 | 7 | – |
+| `hybrid` | structured | per-question | 42 | 0.76 | 0.88 | 0.81 | 0.85 | 0.81 | 0.79 | 136 | – |
+| `hybrid_noaccent` | structured | per-question | 42 | 0.79 | 0.90 | 0.83 | 0.87 | 0.83 | 0.81 | 138 | – |
+| `hybrid_noaccent@fixed` | fixed | per-question | 42 | 0.64 | 0.86 | 0.75 | 0.78 | 0.72 | 0.69 | 137 | – |
+| `hybrid_noaccent@current` | structured | current | 42 | 0.81 | 0.90 | 0.80 | 0.84 | 0.84 | 0.80 | 137 | – |
+| `hybrid_noaccent@all` | structured | all | 42 | 0.62 | 0.83 | 0.75 | 0.85 | 0.72 | 0.72 | 136 | – |
 
-Best config: `hybrid_noaccent`; best config with the reranker: `hybrid_rerank_noaccent`.
+Best config: `hybrid_noaccent`. The reranker configs were not run here: Task 4 showed they add nothing on test set v1 (design decision 2).
 
 Paired bootstrap, A − B over the in-scope questions (2,000 resamples, fixed seed):
 
 | comparison | A − B | metric | difference | 95% interval | n |
 |---|---|---|---|---|---|
-| structured vs fixed | `hybrid_noaccent` − `hybrid_noaccent@fixed` | R@5 | +0.059 | [-0.036, +0.167] | 42 |
-| structured vs fixed | `hybrid_noaccent` − `hybrid_noaccent@fixed` | MRR@10 | +0.096 | [-0.017, +0.209] | 42 |
-| reranker gain | `hybrid_rerank_noaccent` − `hybrid_noaccent` | R@5 | +0.000 | [-0.083, +0.083] | 42 |
-| reranker gain | `hybrid_rerank_noaccent` − `hybrid_noaccent` | MRR@10 | -0.020 | [-0.110, +0.068] | 42 |
-| accent-aware vs accent-free BM25, reranked | `hybrid_rerank` − `hybrid_rerank_noaccent` | R@5 | -0.024 | [-0.071, +0.000] | 42 |
-| accent-aware vs accent-free BM25, reranked | `hybrid_rerank` − `hybrid_rerank_noaccent` | MRR@10 | -0.040 | [-0.103, +0.000] | 42 |
+| structured vs fixed | `hybrid_noaccent` − `hybrid_noaccent@fixed` | R@5 | +0.083 | [+0.000, +0.179] | 42 |
+| structured vs fixed | `hybrid_noaccent` − `hybrid_noaccent@fixed` | MRR@10 | +0.103 | [-0.004, +0.209] | 42 |
 <!-- retrieval-eval:end -->
+
+<!-- retrieval-eval-v2:start -->
+### Retrieval evaluation (test set v2, held out)
+
+20 verified questions (17 in scope, 3 out of scope), run on the laptop CPU; report `eval/reports/retrieval_20261214-210636.json`. Tables generated by `uv run python -m eval.summary <report> --readme`.
+
+| config | index | mode | n | Hit@1 | Hit@5 | R@5 | R@10 | MRR@10 | nDCG@10 | total p50 ms | reranked pairs |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| `dense` | structured | per-question | 17 | 0.47 | 0.65 | 0.49 | 0.55 | 0.57 | 0.49 | 135 | – |
+| `bm25_syllable` | structured | per-question | 17 | 0.47 | 0.65 | 0.50 | 0.62 | 0.55 | 0.49 | 9 | – |
+| `hybrid` | structured | per-question | 17 | 0.53 | 0.76 | 0.59 | 0.65 | 0.63 | 0.57 | 144 | – |
+| `hybrid_noaccent` | structured | per-question | 17 | 0.53 | 0.88 | 0.68 | 0.74 | 0.68 | 0.62 | 150 | – |
+| `hybrid_noaccent@fixed` | fixed | per-question | 17 | 0.59 | 0.82 | 0.63 | 0.69 | 0.69 | 0.62 | 145 | – |
+| `hybrid_noaccent@current` | structured | current | 17 | 0.53 | 0.88 | 0.68 | 0.74 | 0.68 | 0.62 | 145 | – |
+| `hybrid_noaccent@all` | structured | all | 17 | 0.47 | 0.82 | 0.66 | 0.74 | 0.64 | 0.61 | 144 | – |
+
+Best config: `hybrid_noaccent`. The reranker configs were not run here: Task 4 showed they add nothing on test set v1 (design decision 2).
+
+Paired bootstrap, A − B over the in-scope questions (2,000 resamples, fixed seed):
+
+| comparison | A − B | metric | difference | 95% interval | n |
+|---|---|---|---|---|---|
+| structured vs fixed | `hybrid_noaccent` − `hybrid_noaccent@fixed` | R@5 | +0.049 | [-0.098, +0.216] | 17 |
+| structured vs fixed | `hybrid_noaccent` − `hybrid_noaccent@fixed` | MRR@10 | -0.007 | [-0.232, +0.212] | 17 |
+
+Held out: test set v2 was written and verified before any result on it existed; each configuration ran on it once, and nothing was changed because of a result on it.
+<!-- retrieval-eval-v2:end -->
 
 <!-- answer-eval:start -->
 ### Answer evaluation (test set v1)
 
-claude-haiku-5-5 (effort medium, prompts q1/a2) on `hybrid_noaccent` top 8, gate at a dense top-1 cosine of 0.579. 50 verified questions (42 in scope, 8 out of scope); every question is answered with the gate off and the gate's decision is recorded. The answers were rescored with check rules c2 (same model outputs, no new calls). Reports `eval/reports/answers_20261212-223529_rescored-c2.json` and `eval/reports/ragas_20261213-125514.json`; tables generated by `uv run python -m eval.answer_summary <answers> <ragas> --readme`.
+claude-haiku-5-5 (effort medium, prompts q1/a3) on `hybrid_noaccent` top 8, gate at a dense top-1 cosine of 0.579. 50 verified questions (42 in scope, 8 out of scope); every question is answered with the gate off and the gate's decision is recorded. The answers were rescored with check rules c2 against the verified test set (same model outputs, no new calls). Reports `eval/reports/answers_20261214-204619_verified.json` and `eval/reports/ragas_20261216-114152.json`; tables generated by `uv run python -m eval.answer_summary <answers> <ragas> --readme`.
 
 | measure | value |
 |---|---|
@@ -277,41 +415,100 @@ claude-haiku-5-5 (effort medium, prompts q1/a2) on `hybrid_noaccent` top 8, gate
 | out of scope refused: gate / model / either | 4 / 8 / 8 of 8 |
 | in scope answered (full or partial) | 42 of 42 |
 | partial questions labelled partial | 4 of 4 |
-| statuses | answered 33, failed_checks 4, refused_by_model 8, repaired 5 |
-| gold units in the 8 context chunks (recall) | 0.91 (42 questions) |
+| statuses | answered 35, failed_checks 1, refused_by_model 8, repaired 6 |
+| gold units in the 8 context chunks (recall) | 0.90 (42 questions) |
 
 Rule-based checks (a failed check gets one repair call):
 
 | check | first pass | after repair |
 |---|---|---|
-| quotes found in their chunk | 149/150 | 157/158 |
-| markers in range | 212/212 | 216/216 |
-| sentences with a number or provision that carry a marker | 127/134 | 133/135 |
-| sentences exempt: numbers only from the question or today's date | 5 | 5 |
-| article references held by a cited chunk | 91/92 | 92/93 |
-| numbers found in the cited chunks or the question | 110/110 | 110/110 |
-| answers passing every check | 0.82 | 0.92 |
+| quotes found in their chunk | 143/146 | 148/149 |
+| markers in range | 206/206 | 212/212 |
+| sentences with a number or provision that carry a marker | 113/118 | 120/120 |
+| sentences exempt: numbers only from the question or today's date | 4 | 4 |
+| article references held by a cited chunk | 84/84 | 93/93 |
+| numbers found in the cited chunks or the question | 95/96 | 94/95 |
+| answers passing every check | 0.84 | 0.96 |
 
 RAGAS 0.4.4 on the 42 in-scope questions, judge claude-haiku-5-5 (effort low), bge-m3 embeddings:
 
 | metric | all | lookup | multi_hop | temporal | false_premise | no_diacritics | partial |
 |---|---|---|---|---|---|---|---|
-| faithfulness | 0.86 | 0.89 | 0.84 | 0.91 | 0.88 | 0.85 | 0.74 |
-| response relevancy | 0.63 | 0.76 | 0.68 | 0.69 | 0.60 | 0.32 | 0.43 |
-| context precision (with reference) | 0.84 | 0.90 | 0.92 | 0.78 | 0.69 | 0.79 | 0.93 |
-| context recall | 0.90 | 1.00 | 0.86 | 0.85 | 1.00 | 0.75 | 0.83 |
-| factual correctness (F1) | 0.51 | 0.59 | 0.41 | 0.61 | 0.53 | 0.25 | 0.60 |
+| faithfulness | 0.85 | 0.87 | 0.85 | 0.83 | 0.78 | 0.93 | 0.81 |
+| response relevancy | 0.75 | 0.78 | 0.68 | 0.69 | 0.76 | 0.79 | 0.85 |
+| context precision (with reference) | 0.84 | 0.95 | 0.86 | 0.79 | 0.80 | 0.74 | 0.80 |
+| context recall | 0.88 | 1.00 | 0.88 | 0.85 | 0.82 | 0.78 | 0.81 |
+| factual correctness (F1) | 0.53 | 0.63 | 0.41 | 0.65 | 0.59 | 0.20 | 0.60 |
 | questions | 42 | 12 | 8 | 8 | 5 | 5 | 4 |
 
-> **Caveat.** RAGAS's built-in English prompts were kept: the questions, answers, contexts and references are Vietnamese, so the judge reads across languages, and response relevancy compares bge-m3 embeddings of questions the judge writes from the answer with the question as typed.
+> **Caveat.** RAGAS's built-in English prompts were kept: the questions, answers, contexts and references are Vietnamese, so the judge reads across languages, and response relevancy compares bge-m3 embeddings of questions the judge writes from the answer with the question as asked (the restored query when the user typed without diacritics).
 >
 > The judge (Claude Haiku 5.5) is the same model as the generator, so its scores may favour the answers. Calibrating the judge against Claude Sonnet 5.5 comes in a later phase.
->
-> RAGAS scored the answers of `answers_20261212-223529_rescored.json`, not the `answers_20261212-223529_rescored-c2.json` in the tables. 1 of its 42 answers differs from the ones shown now (q29); the others are the same.
 
-- Latency p50 / p95: answer call 10.5 s / 18.0 s (thinking included), whole question 11.0 s / 31.0 s; retrieval on the laptop CPU 0.1 s / 0.4 s.
-- Cost: answers $0.135 for 50 questions ($0.0027 per question, 61 calls); RAGAS $0.388 for 42 questions.
+- Latency p50 / p95: answer call 9.5 s / 16.9 s (thinking included), whole question 10.2 s / 19.9 s; retrieval on the laptop CPU 0.2 s / 1.2 s.
+- Cost: answers $0.123 for 50 questions ($0.0025 per question, 57 calls); RAGAS $0.392 for 42 questions.
 <!-- answer-eval:end -->
+
+<!-- answer-eval-v2:start -->
+### Answer evaluation (test set v2, held out)
+
+claude-haiku-5-5 (effort medium, prompts q1/a3) on `hybrid_noaccent` top 8, gate at a dense top-1 cosine of 0.579. 20 verified questions (17 in scope, 3 out of scope); every question is answered with the gate off and the gate's decision is recorded. Reports `eval/reports/answers_20261216-113512.json` and `eval/reports/ragas_20261216-114945.json`; tables generated by `uv run python -m eval.answer_summary <answers> <ragas> --readme`.
+
+| measure | value |
+|---|---|
+| diacritics restored, exact / character score | 1.00 / 1.00 (2 no_diacritics questions) |
+| accented questions left unchanged | 18 of 18 |
+| mode accuracy | 1.00 (20 questions) |
+| out of scope refused: gate / model / either | 3 / 3 / 3 of 3 |
+| in scope answered (full or partial) | 17 of 17 |
+| partial questions labelled partial | 2 of 2 |
+| statuses | answered 14, refused_by_model 3, repaired 3 |
+| gold units in the 8 context chunks (recall) | 0.65 (17 questions) |
+
+Rule-based checks (a failed check gets one repair call):
+
+| check | first pass | after repair |
+|---|---|---|
+| quotes found in their chunk | 58/58 | 60/60 |
+| markers in range | 75/75 | 77/77 |
+| sentences with a number or provision that carry a marker | 48/51 | 50/50 |
+| sentences exempt: numbers only from the question or today's date | 1 | 1 |
+| article references held by a cited chunk | 38/38 | 39/39 |
+| numbers found in the cited chunks or the question | 42/42 | 44/44 |
+| answers passing every check | 0.85 | 1.00 |
+
+RAGAS 0.4.4 on the 17 in-scope questions, judge claude-haiku-5-5 (effort low), bge-m3 embeddings:
+
+| metric | all | lookup | multi_hop | temporal | false_premise | no_diacritics | partial |
+|---|---|---|---|---|---|---|---|
+| faithfulness | 0.84 | 0.89 | 0.77 | 0.83 | 0.94 | 0.69 | 0.91 |
+| response relevancy | 0.79 | 0.79 | 0.82 | 0.83 | 0.74 | 0.69 | 0.79 |
+| context precision (with reference) | 0.73 | 0.77 | 0.81 | 0.85 | 0.17 | 0.80 | 0.83 |
+| context recall | 0.69 | 0.80 | 0.68 | 0.93 | 0.17 | 0.50 | 0.75 |
+| factual correctness (F1) | 0.45 | 0.43 | 0.32 | 0.67 | 0.32 | 0.30 | 0.66 |
+| questions | 17 | 5 | 3 | 3 | 2 | 2 | 2 |
+
+> **Caveat.** RAGAS's built-in English prompts were kept: the questions, answers, contexts and references are Vietnamese, so the judge reads across languages, and response relevancy compares bge-m3 embeddings of questions the judge writes from the answer with the question as asked (the restored query when the user typed without diacritics).
+>
+> The judge (Claude Haiku 5.5) is the same model as the generator, so its scores may favour the answers. Calibrating the judge against Claude Sonnet 5.5 comes in a later phase.
+
+- Latency p50 / p95: answer call 9.8 s / 15.2 s (thinking included), whole question 12.4 s / 30.0 s; retrieval on the laptop CPU 0.3 s / 0.8 s.
+- Cost: answers $0.057 for 20 questions ($0.0028 per question, 43 calls); RAGAS $0.157 for 17 questions.
+
+Prompt a3 against prompt a2 on the same questions, each run once (`eval/reports/answers_20261216-113745.json`, `eval/reports/ragas_20261216-115352.json`):
+
+| measure | prompt a3 | prompt a2 |
+|---|---|---|
+| answers labelled partial, in-scope questions that are not of type partial | 7 of 15 | 10 of 15 |
+| partial questions labelled partial | 2 of 2 | 2 of 2 |
+| out of scope refused: model / either | 3 / 3 of 3 | 3 / 3 of 3 |
+| answers passing every check: first pass / after repair | 0.85 / 1.00 | 0.85 / 0.95 |
+| RAGAS: faithfulness / response relevancy / context precision (with reference) / context recall / factual correctness (F1) | 0.84 / 0.79 / 0.73 / 0.69 / 0.45 | 0.84 / 0.69 / 0.68 / 0.68 / 0.49 |
+| answer call p50 | 9.8 s | 11.3 s |
+| cost per question | $0.0028 | $0.0027 |
+
+Held out: test set v2 was written and verified before any result on it existed; each configuration ran on it once, and nothing was changed because of a result on it.
+<!-- answer-eval-v2:end -->
 
 ## Limitations and roadmap
 
@@ -320,17 +517,25 @@ RAGAS 0.4.4 on the 42 in-scope questions, judge claude-haiku-5-5 (effort low), b
 - Six documents. Nghị định 436/2026/NĐ-CP is flagged but not indexed, since only an image scan
   of it is published so far.
 - Each question is answered on its own; there is no conversation memory.
-- An answer takes about 11 s (p50), and about 30 s when a repair is needed. The demo shows
+- An answer takes about 10–12 s (p50), and about 30 s when a repair is needed. The demo shows
   progress steps instead of streaming.
-- Answers over-hedge: 19 of the 38 in-scope answers that should be full are labelled partial,
-  mostly because they add a sentence on what the documents do not cover.
-- Appendix tables (Phụ lục 01 of 50/2024) lose their layout in the chunks, so the model cannot
-  always tell which transaction type a group belongs to.
-- RAGAS response relevancy reads the no-diacritics questions as typed (0.32 on that type).
+- **Appendix questions need two hops.** A transaction's type comes from Phụ lục 01 and its
+  confirmation method from Phụ lục 02 or 04. Retrieval rarely brings both. In the retrieval
+  evaluation the method chunk was missing from the top 10 in each of the four held-out questions
+  that need it; the answer pipeline, which searches with the restored query, found it for one.
+  The model then names the type and says the method is not in its context.
+- **Some over-hedging is left.** With prompt a3, 5 of the 31 v1 answers whose context held every
+  gold provision are still labelled partial.
+- **The gate threshold was tuned on v1.** On v2 it would refuse one in-scope question (top-1
+  score 0.568 against 0.579).
+- **Two appendix chunks exceed bge-m3's 1,024 tokens** (Nhóm I.3 and II.2 of Phụ lục 01). Only
+  their legend text falls outside the vector.
 
-**Next, with a held-out test set v2:** tune the partial-answer rule on questions that were not
-used to write it, chunk appendix tables by row group or one row per line, and give RAGAS the
-restored question.
+**Next:**
+- Bring the second hop into the context: put each type's confirmation method next to the Phụ lục
+  01 rows, or run a second retrieval for the type found.
+- Add questions near the gate threshold.
+- Write a new held-out set for whatever is tuned next: v2 has now been seen.
 
 **Later phases:**
 
@@ -369,8 +574,16 @@ uv run python -m ingestion.build_index
 ```
 
 The first index build downloads bge-m3 (about 2.3 GB) and embeds about 630 chunks. It runs on a
-CPU and is faster on a GPU. The full retrieval evaluation runs on a Kaggle T4 through
-`eval/kaggle_job.py`; the steps are in `CLAUDE.md`.
+CPU and is faster on a GPU. The retrieval evaluation without the reranker takes a few minutes on
+a laptop CPU:
+
+```bash
+uv run python -m eval.retrieval --configs dense,bm25_syllable,hybrid,hybrid_noaccent,best@fixed,best@current,best@all --device cpu
+```
+
+Add `--testset eval/testset/questions_v2.jsonl` for test set v2. The configurations with the
+reranker need a GPU; they run on a Kaggle T4 through `eval/kaggle_job.py`, with the steps in
+`CLAUDE.md`.
 
 **Ask a question**
 
@@ -408,7 +621,7 @@ ingestion/   download, PDF text extraction, legal-structure parser, chunking, in
 retrieval/   bge-m3 embedder, BM25, hybrid retriever, reranker, FAISS store
 generation/  settings, model factory, usage ledger, query step, prompts, answer pipeline
 guardrails/  legal references, citation check, number check
-eval/        test set, retrieval, answer and RAGAS evaluations, reports/
+eval/        test sets v1 and v2, retrieval, answer and RAGAS evaluations, reports/
 app/         the Chainlit demo (ui.py) and its logic (demo.py)
 scripts/     record_demo.py (docs/demo.gif)
 tests/       unit tests with fake models and a tiny index, no network
