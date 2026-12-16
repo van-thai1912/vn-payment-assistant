@@ -133,3 +133,33 @@ def test_full_run_adds_budgets_oracle_by_doc_and_analysis(tiny_index):
     assert analysis["misses"]["config"] == report["selection"]["best_config"]
     tables = format_tables(report)
     assert "paired bootstrap" in tables and "refusal calibration" in tables
+
+
+def test_tool_only_questions_stay_out_of_the_metrics(tiny_index):
+    """A calculation no provision covers (no gold) is in scope but has nothing to rank: it is
+    listed under no_gold, like the out-of-scope list, and scored nowhere."""
+    index, embedder, reranker = tiny_index
+    tool_only = {
+        "id": "c1",
+        "question": "Vay 10 triệu trả góp 12 tháng lãi 12%/năm thì mỗi tháng trả bao nhiêu?",
+        "type": "calculation",
+        "mode": "current",
+        "gold": [],
+    }
+    report = run_eval(
+        [*QUESTIONS, tool_only],
+        {"structured": index},
+        embedder,
+        reranker,
+        configs=["hybrid", "hybrid_rerank"],
+        git={"commit": "test", "dirty": False},
+        warmup=False,
+        log=lambda _: None,
+    )
+    for config in report["configs"]:
+        assert config["questions_scored"] == 3
+        assert "calculation" not in config["by_type"]
+        assert [r["id"] for r in config["no_gold"]] == ["c1"]
+        assert [o["id"] for o in config["out_of_scope"]] == ["q4"]
+    misses = report["analysis"]["misses"]["items"]
+    assert all(m["id"] != "c1" for m in misses)

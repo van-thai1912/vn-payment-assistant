@@ -100,12 +100,29 @@ with rule-based checks, test sets v1 and v2, Recall@5, MRR and RAGAS, and a Chai
 - Retrieval eval without the reranker (Task 7, laptop CPU, a few minutes): `uv run python -m
   eval.retrieval --configs dense,bm25_syllable,hybrid,hybrid_noaccent,best@fixed,best@current,best@all
   --device cpu`; add `--testset eval/testset/questions_v2.jsonl` for test set v2
-- Test set review: `uv run python -m eval.review coverage`; after a pre-review run
-  `uv run python -m eval.review flag <report>` and `uv run python -m eval.review csv <report>`
-  (eval/testset/review_v1.csv, UTF-8 with BOM); after the review
+- Test set review: `uv run python -m eval.review coverage` (also a document × type table); after
+  a pre-review run `uv run python -m eval.review flag <report>` and `uv run python -m eval.review
+  csv <report>` (eval/testset/review_v1.csv, UTF-8 with BOM); after the review
   `uv run python -m eval.review apply eval/testset/review_v1.csv` (ok -> verified). `csv` takes
-  `--out` and `--ids q23,q36` (only those rows); for test set v2 put `--testset
-  eval/testset/questions_v2.jsonl` before the subcommand
+  `--out` and `--ids q23,q36` (only those rows) and works without a report (v3: no retrieval
+  columns); `oos` flags out-of-scope questions whose oos_probes occur in a chunk text, for the
+  review. For another test set put `--testset eval/testset/questions_<x>.jsonl` before the
+  subcommand. coverage, oos, csv and apply run on v3 too (data steps); flag needs
+  `--end-of-phase` there
+- Test set checks (Task 8, no model, no API call): `uv run python -m eval.testset_check
+  eval/testset/questions_v3.jsonl eval/testset/questions_p2.jsonl` (schema, gold units in the
+  parsed text and the chunks, evidence inside its clause, expected_result recomputed by
+  eval/reference_calc.py, mode rules, oos probe hits as warnings, near-duplicates against v1, v2,
+  v3 and p2, coverage; eval/reports/testset_check_{ts}.json; v3 questions by id only). `--fill`
+  first writes expected_result; `--shared-units` lists the gold units p2 shares with v3
+- p2 pre-review (CPU, hybrid_noaccent only): `uv run python -m eval.retrieval --testset
+  eval/testset/questions_p2.jsonl --configs hybrid_noaccent --device cpu`, then `eval.review
+  --testset eval/testset/questions_p2.jsonl flag <report>` and `csv <report> --out
+  eval/testset/review_p2.csv`
+- The end-of-phase evaluation only: `--end-of-phase` lets eval.retrieval, eval/kaggle_job.py,
+  eval.answer_eval (also `--rescore`), eval.ragas_eval, eval.gate_calibration, `eval.review flag`
+  and `eval.summary --before` read v3; runs must be full (no dry run, no `--limit`; gate
+  calibration `--full`) and each report records `end_of_phase: true`
 - Retrieval eval on a Kaggle T4, one command at a time (`<KAGGLE_RUN>` is
   `python "$HOME/.claude/skills/kaggle-gpu/scripts/kaggle_run.py"`, the kaggle-gpu skill's
   script; `$HOME` expands in PowerShell and Git Bash):
@@ -163,7 +180,7 @@ with rule-based checks, test sets v1 and v2, Recall@5, MRR and RAGAS, and a Chai
   eval/reports/demo_gif_{ts}.json)
 - Add new commands here when you create them.
 
-## Planned layout (phase 1)
+## Layout (phase 1, plus Task 8)
 
 ```text
 data/        metadata.yaml, raw/ (original files, committed), processed/ (git-ignored)
@@ -172,14 +189,16 @@ retrieval/   embedder.py, bm25.py, hybrid.py, reranker.py, stores/faiss_store.py
 generation/  settings.py, llm.py (model factory, structured calls, limiter), usage.py (prices,
              ledger), query.py, prompts.py, answer.py, fakes.py (test model)
 guardrails/  references.py, citation_check.py, number_check.py
-eval/        testset/ (questions.jsonl v1, questions_v2.jsonl v2 held out, review CSVs),
-             retrieval.py, gate_calibration.py, answer_eval.py, ragas_eval.py, summary.py,
-             answer_summary.py, reports/
+eval/        testset/ (questions.jsonl v1, questions_v2.jsonl v2, questions_p2.jsonl p2,
+             questions_v3.jsonl v3 held out, review CSVs), retrieval.py (also the test-set
+             schema and the v3 guard), gate_calibration.py, answer_eval.py, ragas_eval.py,
+             summary.py, answer_summary.py, reference_calc.py (expected results of calculation
+             questions), testset_check.py, reports/
 app/         ui.py (Chainlit wiring), demo.py (starters, messages, spend guard, starter check);
              Chainlit files: .chainlit/config.toml, .chainlit/translations/vi.json,
              public/theme.json, chainlit.md
 scripts/     record_demo.py (docs/demo.gif)
-docs/        demo.gif
+docs/        demo.gif, tools.md (the phase-2 tool contracts), commit-map.txt
 tests/       fixtures/ (50-2024-tt-nhnn-vbhn_p31-45.txt: the appendix pages as extracted)
 ```
 

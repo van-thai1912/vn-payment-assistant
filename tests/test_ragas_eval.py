@@ -170,8 +170,8 @@ def test_references_and_preflight(tmp_path):
             "verified": True, "source": "seed"}  # fmt: skip
     testset.write_text(json.dumps(line, ensure_ascii=False) + "\n", encoding="utf-8")
     sha = hashlib.sha256(testset.read_bytes()).hexdigest()
-    refs, matches = references_for({"testset": {"sha256": sha}}, testset)
-    assert refs == {"seed-01": "đáp án"} and matches
+    refs, matches, held_out = references_for({"testset": {"sha256": sha}}, testset)
+    assert refs == {"seed-01": "đáp án"} and matches and not held_out
     assert not references_for({"testset": {"sha256": "other"}}, testset)[1]
     assert preflight_estimate(42, tmp_path)["estimated_cost_usd"] == 0.84  # fallback $0.02
     dry = {"dry_run": True, "estimate_full_run": {"mean_cost_per_question_usd": 0.01}}

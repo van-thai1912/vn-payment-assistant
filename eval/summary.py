@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any
 
 from eval.metrics import gold_form, mean_metrics, question_metrics
-from eval.retrieval import TESTSET_PATH, load_questions
+from eval.retrieval import TESTSET_PATH, HeldOutError, add_end_of_phase, load_questions
 from eval.stats import paired_bootstrap
 from ingestion.build_index import CHUNKS_PATH, read_chunks
 from retrieval.runtime import ROOT
@@ -425,6 +425,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--chunks", type=Path, default=CHUNKS_PATH)
     parser.add_argument("--before", type=Path, default=None, help="the report before a change")
     parser.add_argument("--testset", type=Path, default=TESTSET_PATH)
+    add_end_of_phase(parser)
     args = parser.parse_args(argv)
 
     report = json.loads(args.report.read_text(encoding="utf-8"))
@@ -437,7 +438,11 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.before:
         before = json.loads(args.before.read_text(encoding="utf-8"))
-        result = compare_reports(report, before, load_questions(args.testset))
+        try:
+            questions = load_questions(args.testset, allow_held_out=args.end_of_phase)
+        except HeldOutError as exc:
+            raise SystemExit(str(exc)) from exc
+        result = compare_reports(report, before, questions)
         text = comparison_text(result, (args.report.name, args.before.name))
         if args.out:
             args.out.write_text(text + "\n", encoding="utf-8", newline="\n")

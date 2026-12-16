@@ -60,7 +60,7 @@ from typing import Any
 from langchain_core.messages import HumanMessage
 
 from eval.answer_eval import typed_sample
-from eval.retrieval import QUESTION_TYPES, TESTSET_PATH, load_questions
+from eval.retrieval import QUESTION_TYPES, TESTSET_PATH, add_end_of_phase, load_for_run
 from generation.llm import (
     LIMITER,
     LLM_PACKAGES,
@@ -383,11 +383,15 @@ def preflight_estimate(n: int, reports_dir: Path, source: Path | None = None) ->
     return {"questions": n, "estimated_cost_usd": round(per * n, 4), "basis": basis}
 
 
-def references_for(answers: dict[str, Any], testset: Path) -> tuple[dict[str, str], bool]:
-    """gold_answer by question id, and whether the test set matches the answers report's."""
+def references_for(
+    answers: dict[str, Any], testset: Path, end_of_phase: bool = False, full_run: bool = True
+) -> tuple[dict[str, str], bool, bool]:
+    """gold_answer by question id, whether the test set matches the answers report's, and whether
+    it holds held-out v3 questions (allowed only with end_of_phase, and then as a full run)."""
     sha = hashlib.sha256(testset.read_bytes()).hexdigest()
     matches = sha == answers.get("testset", {}).get("sha256")
-    return {q["id"]: q["gold_answer"] for q in load_questions(testset)}, matches
+    questions, held_out = load_for_run(testset, end_of_phase=end_of_phase, full_run=full_run)
+    return {q["id"]: q["gold_answer"] for q in questions}, matches, held_out
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -408,10 +412,16 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--device", default="auto")
     parser.add_argument("--reports-dir", type=Path, default=REPORTS_DIR)
+    add_end_of_phase(parser)
     args = parser.parse_args(argv)
 
     answers = json.loads(args.answers.read_text(encoding="utf-8"))
-    references, testset_matches = references_for(answers, args.testset)
+    references, testset_matches, held_out = references_for(
+        answers,
+        args.testset,
+        end_of_phase=args.end_of_phase,
+        full_run=args.full and args.limit is None,
+    )
     if not testset_matches:
         print("WARNING: the test set differs from the one the answers report used")
     candidates = in_scope_records(answers)
@@ -500,6 +510,8 @@ def main(argv: list[str] | None = None) -> int:
         "scores": summary,
         "questions": rows,
     }
+    if held_out:
+        report["end_of_phase"] = True
     if dry_run:
         report["estimate_full_run"] = {
             "questions": len(candidates),

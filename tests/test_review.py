@@ -7,6 +7,8 @@ from eval.review import (
     apply_verdicts,
     excerpt,
     flag_missed,
+    flag_oos,
+    nearest_cell,
     read_csv,
     review_rows,
     write_csv,
@@ -235,3 +237,69 @@ def test_review_rows_can_keep_only_some_questions():
     assert [r["id"] for r in rows] == ["a", "c"]
     with pytest.raises(SystemExit):
         review_rows(questions, report, CHUNKS, ids=["zz"])
+
+
+# --- Task 8: sheets without a retrieval run, calculation and probe columns ---------------------
+
+
+def test_a_sheet_without_a_report_has_no_retrieval_columns():
+    calc = _question(
+        "c1",
+        qtype="calculation",
+        gold=[],
+        expected_tool="calc_savings_interest",
+        expected_args={"deposit": 50_000_000, "annual_rate_percent": 6, "months": 6},
+        expected_result={"interest": 1_500_000, "total_at_maturity": 51_500_000,
+                         "convention": "months/12"},
+    )  # fmt: skip
+    rows = review_rows([_question("a"), calc], None, CHUNKS)
+    assert all("local_top1" not in row for row in rows)
+    plain, tool = rows
+    assert plain["gold_chunks"] == f"[1] {V}#d26"
+    assert tool["expected_tool"] == "calc_savings_interest" and plain["expected_tool"] == ""
+    assert '"months": 6' in tool["expected_args"]
+    assert '"interest": 1500000' in tool["expected_result"]
+
+
+def test_probe_hits_flag_a_question_for_review_without_changing_it():
+    oos = _question("o1", qtype="out_of_scope", gold=[], oos_probes=["han muc", "khong co dau"])
+    before = dict(oos)
+    assert flag_oos([oos], CHUNKS) == ["o1"]
+    assert oos["needs_attention"] is True
+    assert oos["attention_note"].startswith("OOS probe hits (review aid): han muc → ")
+    assert "«Hạn mức»" in oos["attention_note"]
+    assert {
+        k: v for k, v in oos.items() if k not in ("needs_attention", "attention_note")
+    } == before
+    note = oos["attention_note"]
+    assert flag_oos([oos], CHUNKS) == ["o1"] and oos["attention_note"] == note  # once only
+    (row,) = review_rows([oos], None, CHUNKS)
+    assert row["oos_probes"] == "han muc\nkhong co dau"
+    assert row["oos_probe_hits"].startswith(f"han muc → {V}#d26 «Hạn mức»")
+    clean = _question("o2", qtype="out_of_scope", gold=[], oos_probes=["khong co dau"])
+    assert flag_oos([clean], CHUNKS) == [] and "needs_attention" not in clean
+
+
+def test_a_v3_neighbour_shows_its_id_only_outside_v3s_own_sheet():
+    v3 = {
+        "id": "v3-07",
+        "question": "Hạn mức ví một tháng tối đa là bao nhiêu tiền?",
+        "source": "drafted-v3",
+        "_file": "questions_v3.jsonl",
+    }
+    dev = _question("p2-01", source="drafted-p2", focus="lookup")
+    dev["question"] = "Hạn mức ví mỗi tháng tối đa là bao nhiêu?"
+    cell = nearest_cell(dev, [v3])
+    assert cell.startswith("v3-07 (questions_v3.jsonl) ") and "Hạn mức" not in cell
+    own = {**v3, "id": "v3-08"}
+    assert nearest_cell(own, [v3]).endswith(": Hạn mức ví một tháng tối đa là bao nhiêu tiền?")
+    (row,) = review_rows([dev], None, CHUNKS, pool=[v3])
+    assert row["focus"] == "lookup" and row["nearest"] == cell
+
+
+def test_write_csv_keeps_the_columns_of_its_rows(tmp_path):
+    rows = review_rows([_question("a")], None, CHUNKS)
+    path = write_csv(rows, tmp_path / "v3.csv")
+    header = path.read_text(encoding="utf-8-sig").splitlines()[0].split(",")
+    assert header == list(rows[0]) and "local_top1" not in header
+    assert read_csv(path)[0]["id"] == "a"

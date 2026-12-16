@@ -68,11 +68,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--git-commit", default=None, help="the commit the bundle was made from")
     parser.add_argument("--git-dirty", action="store_true")
     parser.add_argument("--smoke", action="store_true", help="fake models, few chunks (local)")
+    parser.add_argument(
+        "--end-of-phase",
+        action="store_true",
+        help="the end-of-phase evaluation: allow the held-out test set v3 (full runs only)",
+    )
     args = parser.parse_args(argv)
 
     from eval.retrieval import (
         format_tables,
-        load_questions,
+        load_for_run,
         metrics_summary,
         run_eval,
         write_report,
@@ -91,7 +96,12 @@ def main(argv: list[str] | None = None) -> int:
         digest = hashlib.sha256(path.read_bytes()).hexdigest()
         print(f"input {name}: {path} sha256 {digest}")
 
-    questions = load_questions(args.testset)[: args.limit]
+    questions, held_out = load_for_run(
+        args.testset,
+        end_of_phase=args.end_of_phase,
+        full_run=args.limit is None and not args.smoke,
+    )
+    questions = questions[: args.limit]
     index_root = out / "index"
     index_root.mkdir(parents=True, exist_ok=True)
     cache = EmbeddingCache(index_root / "embedding_cache.sqlite")
@@ -133,6 +143,8 @@ def main(argv: list[str] | None = None) -> int:
         testset_path=args.testset,
     )
     report["job"] = {"smoke": args.smoke, "inputs": {k: str(v) for k, v in inputs.items()}}
+    if held_out:
+        report["end_of_phase"] = True
     path = write_report(report, out / "eval" / "reports")
     summary = json.dumps(metrics_summary(report), ensure_ascii=False, indent=2)
     (out / "metrics.json").write_text(summary + "\n", encoding="utf-8")

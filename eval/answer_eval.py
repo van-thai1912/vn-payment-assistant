@@ -66,7 +66,13 @@ from pathlib import Path
 from typing import Any
 
 from eval.metrics import gold_ranks, percentile
-from eval.retrieval import QUESTION_TYPES, TESTSET_PATH, dump_report, load_questions
+from eval.retrieval import (
+    QUESTION_TYPES,
+    TESTSET_PATH,
+    add_end_of_phase,
+    dump_report,
+    load_for_run,
+)
 from generation.answer import (
     CHECKS_VERSION,
     AnswerOutput,
@@ -597,16 +603,20 @@ def rescore(
     path: Path,
     metadata: Sequence[dict[str, Any]] | None = None,
     testset: Path | None = None,
+    end_of_phase: bool = False,
 ) -> dict[str, Any]:
     """A saved report with every check run again (same day as the run, for "today"), under the
     current check rules (CHECKS_VERSION). `metadata` defaults to data/metadata.yaml. With
-    `testset`, the gold and its ranks in each saved context come from that test set."""
+    `testset`, the gold and its ranks in each saved context come from that test set (the
+    held-out v3 only with `end_of_phase`)."""
     report = dict(json.loads(Path(path).read_text(encoding="utf-8")))
     today = date.fromisoformat(report["timestamp"][:10])
     docs = load_metadata() if metadata is None else metadata
     records = [rescore_record(r, today, docs) for r in report["questions"]]
     if testset is not None:
-        questions = load_questions(testset)
+        questions, held_out = load_for_run(testset, end_of_phase=end_of_phase, full_run=True)
+        if held_out:
+            report["end_of_phase"] = True
         by_id = {q["id"]: q for q in questions}
         records = [regold_record(r, by_id[r["id"]]) if r["id"] in by_id else r for r in records]
         report["testset"] = {**_testset_info(testset, questions), "regolded": True}
@@ -770,6 +780,7 @@ def main(argv: list[str] | None = None) -> int:
         help=f"file suffix of a rescore (default _rescored-{CHECKS_VERSION})",
     )
     parser.add_argument("--compare", type=Path, nargs=2, default=None, metavar="REPORT")
+    add_end_of_phase(parser)
     args = parser.parse_args(argv)
 
     if args.compare:
@@ -777,7 +788,7 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(comparison(a, b), ensure_ascii=False, indent=1))
         return 0
     if args.rescore:
-        report = rescore(args.rescore, testset=args.testset)
+        report = rescore(args.rescore, testset=args.testset, end_of_phase=args.end_of_phase)
         suffix = args.suffix if args.suffix is not None else f"_rescored-{CHECKS_VERSION}"
         try:
             path = write_report(report, args.reports_dir, suffix=suffix)
@@ -789,7 +800,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     testset = args.testset or TESTSET_PATH
-    questions = load_questions(testset)
+    questions, held_out = load_for_run(
+        testset, end_of_phase=args.end_of_phase, full_run=args.full and args.limit is None
+    )
     dry_run = not args.full and args.limit is None
     if args.full:
         selected, selection = questions, f"all {len(questions)} questions"
@@ -833,6 +846,8 @@ def main(argv: list[str] | None = None) -> int:
         stopped=stopped,
     )
     report["wall_seconds"] = round(time.perf_counter() - t0, 1)
+    if held_out:
+        report["end_of_phase"] = True
     if pre is not None:
         report["preflight_estimate"] = pre
         if args.estimate_from is not None:

@@ -28,7 +28,7 @@ from typing import Any
 
 from eval.answer_eval import DRY_RUN_TYPES, typed_sample
 from eval.metrics import percentile
-from eval.retrieval import TESTSET_PATH, load_questions
+from eval.retrieval import TESTSET_PATH, add_end_of_phase, load_for_run
 from generation.answer import AnswerPipeline, load_pipeline
 from generation.llm import LIMITER, LLM_PACKAGES, model_info
 from generation.prompts import QUERY_PROMPT_VERSION, prompt_hash
@@ -112,9 +112,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--full", action="store_true", help="every question")
     parser.add_argument("--device", default="auto")
     parser.add_argument("--reports-dir", type=Path, default=REPORTS_DIR)
+    add_end_of_phase(parser)
     args = parser.parse_args(argv)
 
-    questions = load_questions(args.testset)
+    questions, held_out = load_for_run(
+        args.testset, end_of_phase=args.end_of_phase, full_run=args.full
+    )
     selected = questions if args.full else typed_sample(questions, DRY_RUN_TYPES)
     started = now_vn()
     pipeline = load_pipeline(args.device, gate_threshold=None, run="gate_calibration")
@@ -147,6 +150,8 @@ def main(argv: list[str] | None = None) -> int:
         "calibration": result,
         "questions": rows,
     }
+    if held_out:
+        report["end_of_phase"] = True
     args.reports_dir.mkdir(parents=True, exist_ok=True)
     moment = report["timestamp"].replace("-", "").replace(":", "").replace("T", "-")[:15]
     path = args.reports_dir / f"gate_{moment}.json"

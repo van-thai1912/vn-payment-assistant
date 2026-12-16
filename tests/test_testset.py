@@ -3,11 +3,15 @@ from collections import Counter
 
 import pytest
 
+from eval import testset_check
 from eval.metrics import flat, matches
+from eval.reference_calc import expected_result
 from eval.retrieval import (
     QUESTION_TYPES,
+    TESTSET_P2_PATH,
     TESTSET_PATH,
     TESTSET_V2_PATH,
+    TESTSET_V3_PATH,
     load_questions,
     validate_question,
 )
@@ -16,14 +20,23 @@ from ingestion.build_index import CHUNKS_PATH
 from ingestion.chunking_baseline import OVERLAP
 
 FIXED_PATH = CHUNKS_PATH.with_name("chunks_fixed.jsonl")
-TESTSETS = [TESTSET_PATH, TESTSET_V2_PATH]
-TESTSET_IDS = ["v1", "v2"]
+# v3 is held out: these tests read it as data (allowed) and name its questions by id only.
+TESTSETS = [TESTSET_PATH, TESTSET_V2_PATH, TESTSET_V3_PATH, TESTSET_P2_PATH]
+TESTSET_IDS = ["v1", "v2", "v3", "p2"]
+SIX_DOCUMENTS = (
+    "40-2024-tt-nhnn-goc",
+    "40-2024-tt-nhnn-vbhn",
+    "41-2025-tt-nhnn",
+    "50-2024-tt-nhnn-vbhn",
+    "52-2024-nd-cp",
+    "91-2025-qh15",
+)
 
 
 def questions_of(path):
     if not path.exists():
         pytest.skip(f"{path.name} is missing")
-    return load_questions(path)
+    return load_questions(path, allow_held_out=True)
 
 
 def test_test_set_loads():
@@ -102,9 +115,13 @@ def test_every_gold_item_matches_a_chunk(path, testset):
         pytest.skip(f"{path.name} is not built")
     with path.open(encoding="utf-8") as fh:
         chunks = [json.loads(line) for line in fh]
-    for question in questions_of(testset):
-        for item in question["gold"]:
-            assert any(matches(c, item) for c in chunks), (question["id"], item)
+    bad = [
+        f"{q['id']} gold[{i}]"
+        for q in questions_of(testset)
+        for i, item in enumerate(q["gold"], 1)
+        if not any(matches(c, item) for c in chunks)
+    ]
+    assert not bad, bad
 
 
 # --- test set v1 ------------------------------------------------------------------------------
@@ -140,11 +157,14 @@ def test_every_evidence_phrase_is_in_a_matching_chunk(testset):
     with CHUNKS_PATH.open(encoding="utf-8") as fh:
         chunks = [json.loads(line) for line in fh]
     flat = {c["chunk_id"]: " ".join(c["text"].split()) for c in chunks}
+    bad = []
     for question in questions_of(testset):
-        for item in question["gold"]:
+        for i, item in enumerate(question["gold"], 1):
             phrase = " ".join(item["evidence"].split())
             found = [c for c in chunks if matches(c, item) and phrase in flat[c["chunk_id"]]]
-            assert found, (question["id"], item)
+            if not found:
+                bad.append(f"{question['id']} gold[{i}]")
+    assert not bad, bad
 
 
 def _body(chunk):
@@ -168,9 +188,9 @@ def test_appendix_evidence_comes_from_the_body_and_fits_a_fixed_window(testset):
         windows = [json.loads(line) for line in fh]
     items = [(q["id"], g) for q in questions_of(testset) for g in q["gold"] if g.get("appendix")]
     assert items
+    bad = []
     for qid, item in items:
         phrase = flat(item["evidence"])
-        assert len(phrase) < OVERLAP, (qid, item)
         parts = [
             c
             for c in chunks
@@ -178,8 +198,13 @@ def test_appendix_evidence_comes_from_the_body_and_fits_a_fixed_window(testset):
             and c["kind"] == "appendix"
             and c["appendix"] == item["appendix"]
         ]
-        assert any(phrase in flat(_body(c)) for c in parts), (qid, item)
-        assert any(phrase in flat(w["text"]) for w in windows if matches(w, item)), (qid, item)
+        if not (
+            len(phrase) < OVERLAP
+            and any(phrase in flat(_body(c)) for c in parts)
+            and any(phrase in flat(w["text"]) for w in windows if matches(w, item))
+        ):
+            bad.append(f"{qid} Phụ lục {item['appendix']}")
+    assert not bad, bad
 
 
 @pytest.mark.parametrize("testset", TESTSETS, ids=TESTSET_IDS)
@@ -190,6 +215,7 @@ def test_appendix_evidence_points_at_one_row_or_the_whole_appendix(testset):
         pytest.skip("chunks.jsonl is not built")
     with CHUNKS_PATH.open(encoding="utf-8") as fh:
         chunks = [json.loads(line) for line in fh]
+    bad = []
     for question in questions_of(testset):
         for item in question["gold"]:
             if not item.get("appendix"):
@@ -202,7 +228,9 @@ def test_appendix_evidence_points_at_one_row_or_the_whole_appendix(testset):
                 and c["appendix"] == item["appendix"]
             ]
             hit = [c for c in rows if matches(c, item)]
-            assert len(hit) == 1 or len(hit) == len(rows), (question["id"], item)
+            if not (len(hit) == 1 or len(hit) == len(rows)):
+                bad.append(f"{question['id']} Phụ lục {item['appendix']}")
+    assert not bad, bad
 
 
 # --- test set v2 (held out) -------------------------------------------------------------------
@@ -241,3 +269,88 @@ def test_v2_repeats_no_v1_question():
         assert _norm(q["question"]) not in seen, q["id"]
         assert not q.get("question_accented") or _norm(q["question_accented"]) not in seen
     assert not {q["id"] for q in v1} & {q["id"] for q in questions_of(TESTSET_V2_PATH)}
+
+
+# --- Task 8: test set v3 (held out) and the p2 development questions -------------------------
+
+
+def _docs(questions):
+    return Counter(slug for q in questions for slug in {g["slug"] for g in q["gold"]})
+
+
+def test_test_set_v3_composition_and_coverage():
+    questions = questions_of(TESTSET_V3_PATH)
+    assert len(questions) == 60
+    assert Counter(q["type"] for q in questions) == {
+        "lookup": 12,
+        "multi_hop": 9,
+        "temporal": 8,
+        "calculation": 9,
+        "false_premise": 7,
+        "partial": 3,
+        "no_diacritics": 4,
+        "out_of_scope": 8,
+    }
+    bad = [
+        q["id"] for q in questions if q["source"] != "drafted-v3" or not q["id"].startswith("v3-")
+    ]
+    assert not bad, bad
+    docs = _docs(questions)
+    assert all(docs[slug] >= 3 for slug in SIX_DOCUMENTS), dict(docs)
+    tools = Counter(q.get("expected_tool") for q in questions if q["type"] == "calculation")
+    assert tools == {"check_limit": 3, "calc_installment": 3, "calc_savings_interest": 3}
+    bad = [q["id"] for q in questions if q["type"] != "calculation" and "expected_tool" in q]
+    assert not bad, bad  # v3's no_diacritics questions carry no tool
+    bad = [q["id"] for q in questions if not all(g.get("evidence") for g in q["gold"])]
+    assert not bad, bad
+
+
+def test_p2_composition_and_focus():
+    questions = questions_of(TESTSET_P2_PATH)
+    assert len(questions) == 70
+    assert Counter(q["focus"] for q in questions) == {
+        "calculation": 20,
+        "gate": 16,
+        "false_premise": 14,
+        "multi_hop": 10,
+        "temporal": 5,
+        "lookup": 5,
+    }
+    bad = [
+        q["id"] for q in questions if q["source"] != "drafted-p2" or not q["id"].startswith("p2-")
+    ]
+    assert not bad, bad
+    assert sum(q["type"] == "no_diacritics" for q in questions) == 8
+    tools = [q for q in questions if "expected_tool" in q]
+    assert len(tools) == 20 and all(q["focus"] == "calculation" for q in tools)
+    gate = [q for q in questions if q["focus"] == "gate"]
+    assert sum(q["type"] == "out_of_scope" for q in gate) == 8
+    appendix_second_hop = [
+        q
+        for q in questions
+        if q["focus"] == "multi_hop"
+        and {g.get("appendix") for g in q["gold"]} >= {"01", "02"}
+        or {g.get("appendix") for g in q["gold"]} >= {"03", "04"}
+    ]
+    assert len(appendix_second_hop) >= 4
+
+
+def test_new_sets_pass_the_deterministic_checks():
+    """eval.testset_check on v3 and p2: schema, gold units, evidence inside its clause, results
+    recomputed, mode rules, near-duplicates. Failures are named by id and check only."""
+    if not (TESTSET_V3_PATH.exists() and TESTSET_P2_PATH.exists() and CHUNKS_PATH.exists()):
+        pytest.skip("v3, p2 or the chunks are missing")
+    report = testset_check.run_checks([TESTSET_V3_PATH, TESTSET_P2_PATH])
+    bad = [(f["path"], x["id"], x["check"]) for f in report["files"] for x in f["failures"]]
+    assert not bad, bad
+
+
+@pytest.mark.parametrize("path", [TESTSET_V3_PATH, TESTSET_P2_PATH], ids=["v3", "p2"])
+def test_expected_results_are_the_reference_calculations(path):
+    bad = [
+        q["id"]
+        for q in questions_of(path)
+        if "expected_tool" in q
+        and q["expected_result"] != expected_result(q["expected_tool"], q["expected_args"])
+    ]
+    assert not bad, bad
