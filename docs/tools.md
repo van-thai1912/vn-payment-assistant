@@ -1,10 +1,12 @@
 # Tool contracts (phase 2)
 
-Specification only (Task 8). Task 9 builds these four tools for the agent. The calculation
-questions of the test sets (`eval/testset/questions_p2.jsonl`, and the held-out
-`questions_v3.jsonl`) carry `expected_tool`, `expected_args` and `expected_result` in the shapes
-below. `eval/reference_calc.py` computes `expected_result` a second time, apart from the tool code;
-the tools must agree with it.
+Task 8 specified these four tools; Task 9 built them in `tools/` (pure functions, JSON in and out,
+`tools.run_tool(name, args)`; `uv run python -m tools <name> '<json args>'` prints one result) and
+added the flat-rate method. The calculation questions of the test sets
+(`eval/testset/questions_p2.jsonl`, and the held-out `questions_v3.jsonl`) carry `expected_tool`,
+`expected_args` and `expected_result` in the shapes below. `eval/reference_calc.py` computes
+`expected_result` a second time, apart from the tool code; the tools must agree with it (the tests
+compare them on a seeded sweep of inputs).
 
 | tool | what it does |
 |---|---|
@@ -38,11 +40,12 @@ The monthly schedule of an installment loan (vay trả góp).
 | `principal` | integer | đồng, 100,000 to 100,000,000,000 |
 | `annual_rate_percent` | number | percent per year, 0 to 100 |
 | `months` | integer | 1 to 360 |
-| `method` | string | `equal_payment` or `declining_balance` |
+| `method` | string | `equal_payment`, `declining_balance` or `flat_rate` |
 
 **Convention: months/12.** The monthly rate is r = annual_rate_percent / 100 / 12, the same in
 every month whatever its number of days. Interest is paid each month on the balance at the start
-of the month. No fees, insurance, grace period or early repayment.
+of the month (flat_rate: on the original principal). No fees, insurance, grace period or early
+repayment.
 
 `equal_payment` ("trả góp đều: mỗi tháng trả một khoản bằng nhau, lãi tính trên dư nợ còn lại"):
 1. A = P·r / (1 − (1 + r)^−n), or P / n when r = 0, rounded half-up to the đồng.
@@ -56,8 +59,20 @@ each month):
 1. Principal part: ⌊P / n⌋ in months 1 to n − 1 (rounded down); the last month pays the rest.
 2. Interest = round(balance · r); payment = principal part + interest.
 
-Not offered: flat-rate interest ("lãi phẳng", interest on the original amount every month),
-fees, or a rate that changes during the loan. The agent says so instead of approximating.
+`flat_rate` ("lãi phẳng": interest on the original amount every month; Task 9):
+1. Interest = round(P · r) every month, the same in each month (one rounding).
+2. Principal part: ⌊P / n⌋ in months 1 to n − 1 (rounded down); the last month pays the rest.
+3. Payment = principal part + interest; total_interest = n × the monthly interest.
+
+Not offered: fees, or a rate that changes during the loan. The agent says so instead of
+approximating.
+
+**Which method the agent assumes.** The question's wording picks the method when it names one:
+"lãi phẳng" or interest on the original amount → `flat_rate`; "gốc chia đều" or a payment that
+falls each month → `declining_balance`; otherwise `equal_payment`. When the question did not say,
+the answer states the assumed method in one sentence and offers to recompute with another; it
+cites no provision for the choice, since no document in the corpus regulates how loan interest is
+calculated.
 
 Result: `method`, `principal`, `annual_rate_percent` (as text), `months`, `convention`
 (`"months/12"`), `first_payment`, `last_payment`, `total_interest` (the sum of the rounded
@@ -72,6 +87,8 @@ A test question's `expected_result` holds `first_payment`, `last_payment`, `tota
 | 10,000,000 đồng, 12%, 12 months, equal_payment | 888,488 | 888,485 | 661,853 | 10,661,853 |
 | 12,000,000 đồng, 12%, 12 months, declining_balance | 1,120,000 | 1,010,000 | 780,000 | 12,780,000 |
 | 12,000,000 đồng, 0%, 12 months, equal_payment | 1,000,000 | 1,000,000 | 0 | 12,000,000 |
+| 10,000,000 đồng, 12%, 12 months, flat_rate | 933,333 | 933,337 | 1,200,000 | 11,200,000 |
+| 7,000,000 đồng, 10%, 3 months, flat_rate | 2,391,666 | 2,391,667 | 174,999 | 7,174,999 |
 
 ## calc_savings_interest
 
@@ -110,8 +127,10 @@ Thông tư 41/2025/TT-NHNN) from 2025-11-05.
 | `planned_amount` | integer | đồng, 1 to 100,000,000,000 |
 | `as_of` | string, optional | `YYYY-MM-DD`; default today |
 
-The tool reads a table (Task 9 keeps it as data, not code). The row of `limit_kind` in force on
-`as_of` is used, both ends inclusive. A date before 2024-07-17 returns `no_row_in_force`.
+The tool reads this table from `data/tools/check_limit.yaml` (data, not code: each row names its
+document, provision, amending provision, dates and limiting words). The row of `limit_kind` in
+force on `as_of` is used, both ends inclusive. A date before 2024-07-17 returns
+`no_row_in_force`.
 
 | kind | in force | limit per month | document and provision | limiting words |
 |---|---|---|---|---|

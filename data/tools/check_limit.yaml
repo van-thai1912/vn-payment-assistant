@@ -1,0 +1,59 @@
+# Monthly limits for personal e-wallets in Điều 26 of Thông tư 40/2024/TT-NHNN, read by the
+# check_limit tool (tools/limits.py; contract in docs/tools.md). One row per limit kind and period,
+# both ends inclusive; effective_to null means "still in force". Each row names its corpus text
+# (document slug), provision, amending provision, dates, the limiting words as the chunk text gives
+# them (quoted) and what the row covers (scope, shown to the user).
+# tests/test_tools.py checks these rows against eval/reference_calc.py's own copy and finds each
+# quoted phrase in the Điều 26 chunk of its document.
+rows:
+  - kind: general
+    effective_from: '2024-07-17'
+    effective_to: '2025-11-04'
+    limit: 100000000
+    document: 40-2024-tt-nhnn-goc
+    provision: khoản 1 Điều 26
+    amended_by: null
+    quoted: tối đa là 100 (một trăm) triệu đồng Việt Nam trong một tháng
+    scope: >-
+      Giao dịch chuyển tiền và thanh toán theo điểm b, c, d, đ khoản 2 Điều 25, qua mọi ví điện tử
+      cá nhân của một khách hàng tại một tổ chức. Không áp dụng (khoản 2 Điều 26): ví của người đã
+      ký hợp đồng, thỏa thuận làm đơn vị chấp nhận thanh toán (điểm a) và các giao dịch thanh toán
+      liệt kê tại điểm b.
+  - kind: listed_payments
+    effective_from: '2024-07-17'
+    effective_to: '2025-11-04'
+    limit: 100000000
+    document: 40-2024-tt-nhnn-goc
+    provision: khoản 3 Điều 26
+    amended_by: null
+    quoted: >-
+      không lớn hơn tổng hạn mức giao dịch qua các ví điện tử cá nhân đã được tổ chức cung ứng
+      dịch vụ ví điện tử cấp cho khách hàng đó
+    scope: >-
+      Các giao dịch thanh toán liệt kê tại điểm b khoản 2 Điều 26. Tổ chức phải quy định tổng hạn
+      mức cho các giao dịch này không lớn hơn hạn mức chung đã cấp cho khách hàng theo khoản 1,
+      tức tối đa 100 triệu đồng một tháng.
+  - kind: general
+    effective_from: '2025-11-05'
+    effective_to: null
+    limit: 100000000
+    document: 40-2024-tt-nhnn-vbhn
+    provision: khoản 1 Điều 26
+    amended_by: khoản 1 Điều 10 Thông tư 41/2025/TT-NHNN
+    quoted: tối đa là 100 (một trăm) triệu đồng Việt Nam trong một tháng
+    scope: >-
+      Giao dịch chuyển tiền và thanh toán theo điểm b, c, d, đ khoản 2 Điều 25 (rút tiền về tài
+      khoản của chính chủ ví theo điểm a không nằm trong danh sách này), qua mọi ví điện tử cá nhân
+      của một khách hàng tại một tổ chức. Không áp dụng với ví cá nhân của người đã ký hợp đồng,
+      thỏa thuận làm đơn vị chấp nhận thanh toán.
+  - kind: listed_payments
+    effective_from: '2025-11-05'
+    effective_to: null
+    limit: 300000000
+    document: 40-2024-tt-nhnn-vbhn
+    provision: khoản 3 Điều 26
+    amended_by: khoản 3 Điều 10 Thông tư 41/2025/TT-NHNN
+    quoted: không vượt quá 300 (ba trăm) triệu đồng Việt Nam trong một tháng
+    scope: >-
+      Hạn mức thêm, ngoài hạn mức chung, mà tổ chức được quy định cho các giao dịch thanh toán
+      liệt kê tại khoản 3 Điều 26; tổng hạn mức này không vượt quá 300 triệu đồng một tháng.

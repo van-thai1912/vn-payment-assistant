@@ -8,10 +8,12 @@ check_limit table.
 
 Conventions (docs/tools.md):
 - amounts are integers in đồng; rates are percent per year, read with Decimal(str(value));
-- every rounding is half-up to the đồng, except the equal principal split of declining_balance,
-  which rounds down and gives the remainder to the last month;
-- installments: monthly rate = annual rate / 12 (months/12); savings: simple interest paid at
-  maturity, months/12 or days/365;
+- every rounding is half-up to the đồng, except the equal principal split of declining_balance
+  and flat_rate, which rounds down and gives the remainder to the last month;
+- installments: monthly rate = annual rate / 12 (months/12); interest on the balance at the start
+  of each month, except flat_rate (Task 9: "lãi phẳng"), whose interest is on the original
+  principal, the same every month; savings: simple interest paid at maturity, months/12 or
+  days/365;
 - check_limit: the row in force on as_of (default: today in Asia/Saigon) of the monthly limits in
   Điều 26 of Thông tư 40/2024/TT-NHNN, original text until 2025-11-04, consolidated text after.
 """
@@ -27,7 +29,7 @@ PRECISION = 50
 ONE = Decimal(1)
 
 TOOLS = ("calc_installment", "calc_savings_interest", "check_limit")
-METHODS = ("equal_payment", "declining_balance")
+METHODS = ("equal_payment", "declining_balance", "flat_rate")
 LIMIT_KINDS = ("general", "listed_payments")
 
 MIN_PRINCIPAL = 100_000
@@ -212,10 +214,11 @@ def installment(
                 level = round_dong(Decimal(p) * r / (1 - (1 + r) ** -n))
         else:
             level = p // n  # the equal principal part, rounded down
+        flat_interest = round_dong(Decimal(p) * rate / 1200)  # flat_rate: on the original sum
         balance = p
         schedule = []
         for month in range(1, n + 1):
-            interest = round_dong(balance * rate / 1200)
+            interest = flat_interest if method == "flat_rate" else round_dong(balance * rate / 1200)
             last = month == n
             if method == "equal_payment":
                 part = balance if last else level - interest

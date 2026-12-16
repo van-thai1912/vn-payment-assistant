@@ -44,6 +44,28 @@ def test_declining_balance_pays_equal_principal_and_interest_on_the_balance():
     assert loan["total_interest"] == 780_000 and loan["total_payment"] == 12_780_000
 
 
+def test_flat_rate_charges_interest_on_the_original_principal_every_month():
+    loan = rc.installment(10_000_000, 12, 12, "flat_rate")
+    # 1% of 10,000,000 every month; principal 833,333 in months 1-11, the rest (833,337) last
+    assert {row["interest"] for row in loan["schedule"]} == {100_000}
+    assert [row["principal"] for row in loan["schedule"]] == [833_333] * 11 + [833_337]
+    assert loan["first_payment"] == 933_333 and loan["last_payment"] == 933_337
+    assert loan["total_interest"] == 1_200_000 and loan["total_payment"] == 11_200_000
+    assert loan["schedule"][-1]["balance"] == 0 and loan["method"] == "flat_rate"
+
+
+def test_flat_rate_rounds_the_monthly_interest_once():
+    # 7,000,000 x 10% / 12 = 58,333.33 -> 58,333 each month; the total is 3 x 58,333 = 174,999
+    loan = rc.installment(7_000_000, 10, 3, "flat_rate")
+    assert [row["payment"] for row in loan["schedule"]] == [2_391_666, 2_391_666, 2_391_667]
+    assert loan["total_interest"] == 174_999 and loan["total_payment"] == 7_174_999
+    # with no interest, flat_rate and declining_balance give the same schedule
+    assert (
+        rc.installment(10_000_000, 0, 3, "flat_rate")["schedule"]
+        == rc.installment(10_000_000, 0, 3, "declining_balance")["schedule"]
+    )
+
+
 def test_zero_rate_and_the_principal_remainder_in_the_last_month():
     flat_loan = rc.installment(12_000_000, 0, 12, "equal_payment")
     assert {row["payment"] for row in flat_loan["schedule"]} == {1_000_000}
