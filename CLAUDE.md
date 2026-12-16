@@ -3,18 +3,31 @@
 Vietnamese RAG assistant for e-wallet and digital-payment users. It answers questions about
 payment services and regulations with article-level citations, uses tools for calculations,
 and refuses when the evidence is not enough. Portfolio project for an AI Engineering trainee
-application. The core version must be ready by 2026-12-15 12:00 (Asia/Saigon).
+application. Phase 1 (the core version) is done and pushed (main = 07646c8, 2026-12-16).
 
-## Current phase: 1 (core), 2026-12-11 to 2026-12-15
+## Current phase: 2, 2026-12-16 to 2026-12-28
 
 In scope:
-- 5–8 Vietnamese legal documents on payments and e-wallets, with effective-date metadata
-- Structure-aware chunking (Điều/Khoản), hybrid retrieval (bge-m3 dense + BM25) with reranking
-- Answers with citations; rule-based citation and number checks
-- 50-question eval set; Recall@5, MRR, RAGAS; a Chainlit demo
+- a LangGraph agent with tools (contracts in docs/tools.md) and corrective retrieval
+- an MCP server
+- scam warnings from official sources
+- Qdrant, benchmarked against FAISS and Milvus
+- an NLI hallucination detector
+- judge calibration against human labels
 
-Out of scope until told otherwise: FAQ scraping, scam-warning data, LangGraph agent, MCP server,
-Qdrant/Milvus, fine-tuning, vLLM. Do not add them early, not even as stubs.
+Fine-tuning and vLLM stay in phase 3; FAQ scraping stays out until told otherwise. Build each
+item only in the task that asks for it: nothing early, not even as stubs.
+
+Decided for phase 2 (Task 7's open questions):
+- The second hop for appendix questions (a transaction's type, then its confirmation method)
+  goes to the agent's corrective retrieval (Task 9).
+- The gate is recalibrated in Task 9 on the development set, including the p2 boundary questions.
+- The two appendix chunks over 1,024 bge-m3 tokens (#pl01-nhom-i-3, #pl01-nhom-ii-2) stay as
+  they are.
+
+Phase 1 (2026-12-11 to 2026-12-16): six legal documents with effective-date metadata,
+structure-aware chunking, hybrid retrieval (bge-m3 + BM25, optional reranker), cited answers
+with rule-based checks, test sets v1 and v2, Recall@5, MRR and RAGAS, and a Chainlit demo.
 
 ## Stack
 
@@ -249,15 +262,41 @@ tests/       fixtures/ (50-2024-tt-nhnn-vbhn_p31-45.txt: the appendix pages as e
 
 ## Test sets
 
-- v1 (eval/testset/questions.jsonl, 50 questions): the development set. Prompts, chunking and
-  the gate were tuned on it.
-- v2 (eval/testset/questions_v2.jsonl, 20 questions, source "drafted-v2"): held out.
-  - It was written from the chunk texts after the table change, and verified before any result on
-    it existed (the pre-review hybrid_noaccent check only flags misses for the review).
-  - Each config runs on it once, and nothing (code, prompt, chunking, gate, test set) is changed
-    because of a v2 result. A bug found on v2 is reported, not fixed and rerun.
-  - No dry runs on v2: each answers or RAGAS run is estimated from the v1 full run of the same
-    prompt (`--estimate-from`) and runs with `--max-cost 0.50`.
+- The development set is v1 + v2 + p2. Phase 2 tunes on it (prompts, tools, the agent, the gate).
+  - v1 (eval/testset/questions.jsonl, 50 questions): prompts, chunking and the gate of phase 1
+    were tuned on it.
+  - v2 (eval/testset/questions_v2.jsonl, 20 questions, source "drafted-v2"): held out in Task 7,
+    where each config ran on it once; it joined the development set in Task 8. Its Task 7
+    numbers stay in the README as the held-out result of that time.
+  - p2 (eval/testset/questions_p2.jsonl, 70 questions, source "drafted-p2"): written in Task 8
+    for what phase 2 tunes. Each question has a `focus`: calculation, gate (near-domain out of
+    scope, or in scope but far from the legal wording), false_premise, multi_hop, temporal,
+    lookup. Its pre-review hybrid_noaccent check only flagged misses for the review.
+- v3 (eval/testset/questions_v3.jsonl, 60 questions, source "drafted-v3"): held out for the end
+  of phase 2.
+  - Written from the chunk texts and verified before any system ran on it. No v3 question is a
+    near-duplicate of a v1, v2 or p2 question (text similarity, eval.testset_check).
+  - v2's rules apply: each final configuration runs on it once; nothing (code, prompt, chunking,
+    gate, tools, test sets) is changed because of a v3 result; a bug found on v3 is reported, not
+    fixed and rerun; no dry runs (each answers or RAGAS run is estimated from the development
+    full run of the same configuration with `--estimate-from` and runs with `--max-cost 0.50`).
+  - Stricter than v2: nothing runs on v3 before the end-of-phase evaluation. No retrieval,
+    answer or RAGAS run and no pre-review check. At that evaluation each final configuration
+    runs on it once, as a full run with `--end-of-phase` (no dry run, no `--limit`); each report
+    records `end_of_phase: true`.
+  - The guard recognises v3 by content, not by file name: `eval.retrieval.load_questions` refuses
+    a file that holds a question with source "drafted-v3" or the text of a v3 question, or whose
+    sha256 is v3's, unless the caller passes allow_held_out. Only `--end-of-phase` does that.
+    Data checks stay allowed: `eval.testset_check` and `eval.review coverage | csv | apply | oos`.
+  - A rule for Claude, since the guard only covers code. In Tasks 9–12, do not read, grep or
+    print the questions in questions_v3.jsonl or review_v3.csv yourself (running the test suite
+    and eval.testset_check is fine), keep v3's questions out of memory notes, and do not use
+    what you know of v3 when designing or tuning anything. Only the end-of-phase evaluation
+    reads it.
+- Fields: v2's, plus `expected_tool`, `expected_args` and `expected_result` on calculation
+  questions (the result comes from eval/reference_calc.py, independent of the tool code), `focus`
+  on p2, and `oos_probes` on the out-of-scope questions of v3 and p2: phrases grepped accent-free
+  over the chunk texts. Hits are flagged for review; they are a review aid, not proof.
 
 ## API budget (about $14 in total)
 

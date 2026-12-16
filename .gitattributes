@@ -6,3 +6,5 @@
 # Images (docs/demo.gif)
 *.gif binary
 *.png binary
+# Test sets: LF on every checkout, so the frozen sha256 of a held-out set stays valid
+eval/testset/*.jsonl text eol=lf
