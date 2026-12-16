@@ -295,6 +295,10 @@ tests/       fixtures/ (50-2024-tt-nhnn-vbhn_p31-45.txt: the appendix pages as e
   of phase 2.
   - Written from the chunk texts and verified before any system ran on it. No v3 question is a
     near-duplicate of a v1, v2 or p2 question (text similarity, eval.testset_check).
+  - Frozen on 2026-12-16 after the review (all 60 verified), sha256
+    `e4495d27e991aa1cab3274909d4d88c9e4af1837bda4c934c14b2edf764513d6`. The same value is
+    `eval.retrieval.TESTSET_V3_SHA256`; tests/test_held_out.py checks that the file, the
+    constant and this line agree. The file is not edited again.
   - v2's rules apply: each final configuration runs on it once; nothing (code, prompt, chunking,
     gate, tools, test sets) is changed because of a v3 result; a bug found on v3 is reported, not
     fixed and rerun; no dry runs (each answers or RAGAS run is estimated from the development

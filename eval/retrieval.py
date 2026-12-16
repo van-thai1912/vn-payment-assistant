@@ -100,8 +100,9 @@ TESTSET_P2_PATH = ROOT / "eval" / "testset" / "questions_p2.jsonl"
 TESTSET_V3_PATH = ROOT / "eval" / "testset" / "questions_v3.jsonl"
 DEV_TESTSETS = (TESTSET_PATH, TESTSET_V2_PATH, TESTSET_P2_PATH)
 HELD_OUT_SOURCE = "drafted-v3"
-# v3's sha256 once frozen; CLAUDE.md gives the same value (tests/test_held_out.py checks both).
-TESTSET_V3_SHA256: str | None = None
+# v3's sha256, frozen on 2026-12-16 after the review; CLAUDE.md gives the same value
+# (tests/test_held_out.py checks that the file, this constant and CLAUDE.md agree).
+TESTSET_V3_SHA256: str | None = "e4495d27e991aa1cab3274909d4d88c9e4af1837bda4c934c14b2edf764513d6"
 REPORTS_DIR = ROOT / "eval" / "reports"
 QUESTION_TYPES = (
     "lookup",

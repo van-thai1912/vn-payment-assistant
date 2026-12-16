@@ -33,6 +33,17 @@ def _write(path, questions):
     return path
 
 
+def test_v3_is_frozen_with_one_sha256_in_the_file_the_constant_and_claude_md():
+    """Hashes only, so a failure prints no v3 question."""
+    raw = er.TESTSET_V3_PATH.read_bytes()
+    carriage_returns = raw.count(b"\r")
+    assert carriage_returns == 0, "questions_v3.jsonl must stay LF only (.gitattributes)"
+    digest = hashlib.sha256(raw).hexdigest()
+    assert digest == er.TESTSET_V3_SHA256
+    claude_md = (er.ROOT / "CLAUDE.md").read_text(encoding="utf-8")
+    assert f"`{digest}`" in claude_md
+
+
 @pytest.fixture
 def canonical(tmp_path, monkeypatch):
     """A canonical v3 file in tmp_path, standing in for eval/testset/questions_v3.jsonl."""
