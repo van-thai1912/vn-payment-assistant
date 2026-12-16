@@ -93,6 +93,8 @@ def rescored_text(answers: dict[str, Any]) -> str:
         return ""
     rules = answers.get("checks_version")
     with_rules = f"check rules {rules}" if rules else "the final checks"
+    if (answers.get("testset") or {}).get("regolded"):
+        with_rules += " against the verified test set"
     return f" The answers were rescored with {with_rules} (same model outputs, no new calls)."
 
 

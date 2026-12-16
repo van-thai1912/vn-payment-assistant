@@ -76,8 +76,16 @@ def test_the_check_rules_and_exempt_sentences_are_shown():
     for which in ("citations_first_pass", "citations_after_repair"):
         answers["metrics"][which]["sentences_exempt"] = 5
     text = readme_section(answers, ragas, ("answers_y.json", "ragas_z.json"))
-    assert "rescored with check rules c2" in text
+    assert "rescored with check rules c2 (same" in text
     assert "| sentences exempt: numbers only from the question or today's date | 5 | 5 |" in text
+
+
+def test_a_rescore_against_the_verified_test_set_says_so():
+    answers, ragas = reports()
+    answers["checks_version"] = "c2"
+    answers["testset"]["regolded"] = True
+    text = readme_section(answers, ragas, ("answers_y.json", "ragas_z.json"))
+    assert "rescored with check rules c2 against the verified test set (same" in text
 
 
 def test_a_note_says_when_ragas_scored_other_answers():
