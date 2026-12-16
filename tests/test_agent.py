@@ -223,7 +223,7 @@ def test_agent_settings_name_its_prompts_and_caps(make_agent):
     agent, _ = make_agent(understood(LIMIT_Q))
     settings = agent.settings()
     assert settings["pipeline"] == "agent" and settings["answer_prompt"] == "a3t"
-    assert settings["understand_prompt"] == "q2" and settings["grade_prompt"] == "g1"
+    assert settings["understand_prompt"] == "q3" and settings["grade_prompt"] == "g1"
     assert settings["corrective"]["max_added"] == 6 and settings["tools"] == list(CALC_TOOLS)
     assert agent.answer_prompt == AGENT_ANSWER_PROMPT_VERSION
     nodes = set(agent.graph.get_graph().nodes)

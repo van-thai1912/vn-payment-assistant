@@ -6,7 +6,7 @@ One structured call (role "query") returns QueryOutput{query, mode}:
 - mode: "current", or "all" only for questions about what applied before a change, or that compare
   before and after.
 
-The agent's understand step (understand_query, prompt q2, Task 9) is the same single call with two
+The agent's understand step (understand_query, prompt q3, Task 9) is the same single call with two
 more fields, UnderstandOutput{query, mode, route, tool}:
 - route: "documents", "calculation" (a tool computes the answer) or "out_of_scope";
 - tool: the calculator a calculation needs (calc_installment, calc_savings_interest, check_limit),
@@ -15,11 +15,11 @@ more fields, UnderstandOutput{query, mode, route, tool}:
 
 Today's date (Asia/Saigon) goes in the prompt. On any failure (an API error, a refusal, a parse
 error, an empty query, or one over 3× the question's length) the step falls back to the raw
-question and "current" (and, for q2, route documents: a failure never refuses a question).
+question and "current" (and, for the agent, route documents: a failure never refuses a question).
 Successful results are cached in sqlite (data/processed/query_cache.sqlite, git-ignored) by
 question text, model and prompt version, so reruns cost nothing for this step; the date is not
-part of the key. q2 rows also store the route and the tool. The demo opens the cache read-only: it
-uses the cached results but stores no new question text.
+part of the key. Understand rows also store the route and the tool. The demo opens the cache
+read-only: it uses the cached results but stores no new question text.
 """
 
 from __future__ import annotations
@@ -81,9 +81,9 @@ class QueryResult:
     latency_ms: float = 0.0
     model: str | None = None
     prompt_version: str = QUERY_PROMPT_VERSION
-    route: str | None = None  # q2 only: documents, calculation or out_of_scope
-    tool: str | None = None  # q2 only: the calculator of a calculation
-    route_raw: dict[str, str] | None = None  # q2: what the model said, before agreement
+    route: str | None = None  # understand step only: documents, calculation or out_of_scope
+    tool: str | None = None  # understand step only: the calculator of a calculation
+    route_raw: dict[str, str] | None = None  # what the model said, before agreement
 
     @property
     def cached(self) -> bool:
@@ -121,7 +121,7 @@ class QueryCache:
             " prompt_version TEXT NOT NULL, query TEXT NOT NULL, mode TEXT NOT NULL,"
             " created_at TEXT NOT NULL)"
         )
-        # Task 9: the understand step (q2) also stores its route and tool; older files get the
+        # Task 9: the understand step also stores its route and tool; older files get the
         # two columns, empty for their q1 rows.
         columns = {row[1] for row in self._conn.execute("PRAGMA table_info(query_cache)")}
         for column in ("route", "tool"):
@@ -152,7 +152,7 @@ class QueryCache:
     def get_understanding(
         self, question: str, model: str, prompt_version: str
     ) -> tuple[str, str, str, str] | None:
-        """(query, mode, route, tool) of a q2 row; None for a miss or a row without a route."""
+        """(query, mode, route, tool) of an understand row; None for a miss or a row without one."""
         if self._conn is None:
             return None
         try:
@@ -291,7 +291,7 @@ def understand_query(
     limiter: RequestLimiter | None = None,
     **call_options: Any,
 ) -> QueryResult:
-    """The agent's understand step (q2): the query step plus the route and the tool. Never raises:
+    """The agent's understand step (q3): the query step plus the route and the tool. Never raises:
     a failure falls back to the raw question, "current" and the documents route."""
     question = nfc(question).strip()
     model = model_name(chat)

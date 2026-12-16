@@ -8,7 +8,7 @@ round, and the gate on the documents route only.
     (*) correct ─┬─ calculation (check_limit) ─► call_tools ─► answer
                  └─ documents ─────────────────────────────────► answer
 
-- understand: generation.query.understand_query (prompt q2): the query step plus a route
+- understand: generation.query.understand_query (prompt q3): the query step plus a route
   (documents, calculation, out_of_scope) and, for a calculation, its tool. check_limit needs the
   documents (Điều 26); the installment and savings calculators need none.
 - retrieve: hybrid_noaccent top 8, as the classic pipeline.

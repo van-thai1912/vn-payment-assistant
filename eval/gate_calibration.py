@@ -7,7 +7,7 @@ Usage:
 
 For each question:
 1. the query step (cached, so reruns cost nothing): the restored query and the mode; for the
-   agent, its understand step (q2), which also gives the route;
+   agent, its understand step (q3), which also gives the route;
 2. the pipeline's own retrieval of that query in that mode; the dense top-1 cosine is the number
    the gate reads (IndexFlatIP on normalized bge-m3 vectors).
 

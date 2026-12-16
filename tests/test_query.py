@@ -119,7 +119,7 @@ def test_the_demo_pipeline_never_stores_question_text(tmp_path):
     assert "read_only_cache=True" in inspect.getsource(answer.default_pipeline)
 
 
-# --- the agent's understand step (q2, Task 9) --------------------------------------------------
+# --- the agent's understand step (q3, Task 9) --------------------------------------------------
 
 from generation.prompts import (  # noqa: E402
     ANSWER_SYSTEMS,
@@ -156,13 +156,13 @@ def test_understand_parses_the_route_and_caches_it(cache, tmp_path):
     chat = FakeJSONChatModel(responses=[out])
     first = understand_query(QUESTION, chat, cache=cache, today=date(2026, 12, 12))
     assert (first.route, first.tool, first.source) == ("calculation", "check_limit", "llm")
-    assert first.prompt_version == UNDERSTAND_PROMPT_VERSION == "q2"
+    assert first.prompt_version == UNDERSTAND_PROMPT_VERSION == "q3"
     assert "bốn trường" in chat.calls[0][0].content
     again = understand_query(QUESTION, chat, cache=cache)
     assert again.source == "cache" and (again.route, again.tool) == ("calculation", "check_limit")
     # the q1 key is a different row: the classic query step still misses
     assert cache.get(QUESTION, "claude-haiku-5-5", QUERY_PROMPT_VERSION) is None
-    assert cache.get_understanding(QUESTION, "claude-haiku-5-5", "q2")[2:] == (
+    assert cache.get_understanding(QUESTION, "claude-haiku-5-5", "q3")[2:] == (
         "calculation",
         "check_limit",
     )
