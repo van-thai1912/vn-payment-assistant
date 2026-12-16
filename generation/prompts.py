@@ -534,6 +534,18 @@ def _schedule_lines(schedule: Sequence[dict[str, int]]) -> list[str]:
     return out
 
 
+def _level_months(result: dict[str, Any]) -> list[str]:
+    """'Tháng 1 đến tháng 5 (5 tháng) ...' when every month but the last pays the same."""
+    schedule = result.get("schedule") or []
+    n = len(schedule)
+    if n < 2 or len({row["payment"] for row in schedule[:-1]}) != 1:
+        return []
+    return [
+        f"- Tháng 1 đến tháng {n - 1} ({n - 1} tháng): mỗi tháng trả"
+        f" {vn_amount(schedule[0]['payment'])}; tháng {n}: trả {vn_amount(schedule[-1]['payment'])}"
+    ]
+
+
 def render_tool_result(name: str, args: dict[str, Any], result: dict[str, Any]) -> list[str]:
     """One tool call as lines of Vietnamese text: what the answer model reads, what the number
     check accepts as a source (checks c3) and what RAGAS sees as context."""
@@ -551,6 +563,7 @@ def render_tool_result(name: str, args: dict[str, Any], result: dict[str, Any]) 
             f" {vn_rate(result['annual_rate_percent'])}, {result['months']} tháng",
             f"- Kỳ đầu trả {vn_amount(result['first_payment'])}; kỳ cuối trả"
             f" {vn_amount(result['last_payment'])}",
+            *_level_months(result),
             f"- Tổng tiền lãi {vn_amount(result['total_interest'])}; tổng phải trả"
             f" {vn_amount(result['total_payment'])}",
             "- Lịch trả:",
@@ -591,8 +604,10 @@ def render_tool_result(name: str, args: dict[str, Any], result: dict[str, Any]) 
                 f"- Đã dùng {vn_amount(used)}; sắp chi {vn_amount(planned)}; tổng"
                 f" {vn_amount(used + planned)}"
             )
+        lines.append(f"- Còn lại {vn_amount(result['remaining'])}")
+        if isinstance(used, int) and isinstance(planned, int) and not result["fits"]:
+            lines.append(f"- Vượt quá hạn mức {vn_amount(used + planned - result['limit'])}")
         lines += [
-            f"- Còn lại {vn_amount(result['remaining'])}",
             "- Kết luận: " + ("không vượt hạn mức" if result["fits"] else "vượt hạn mức"),
             f'- Căn cứ: {source}, {period}; lời văn: "{basis["quoted"]}"',
             f"- Phạm vi: {result['scope']}",

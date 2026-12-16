@@ -161,6 +161,7 @@ def test_tool_results_render_for_the_answer_and_the_checks():
     assert text.startswith("1. Công cụ check_limit")
     assert "Hạn mức tối đa 100.000.000 đồng một tháng" in text
     assert "Còn lại 17.000.000 đồng" in text and "Kết luận: vượt hạn mức" in text
+    assert "Vượt quá hạn mức 3.000.000 đồng" in text
     assert "khoản 1 Điều 26 Thông tư 40/2024/TT-NHNN (văn bản hợp nhất)" in text
     assert "2. Công cụ calc_savings_interest" in text and "- Lỗi (invalid_input)" in text
 
@@ -246,3 +247,13 @@ def test_decide_applies_every_criterion():
 def test_records_of_refuses_a_question_in_two_reports():
     with pytest.raises(SystemExit):
         agent_decision.records_of([{"questions": [record("a")]}, {"questions": [record("a")]}])
+
+
+def test_installment_results_name_the_months_paid_alike():
+    loan = {"name": "calc_installment", "args": LOAN, "result": run_tool("calc_installment", LOAN)}
+    text = render_tool_results([loan])
+    assert "Tháng 1 đến tháng 5 (5 tháng): mỗi tháng trả 2.647.842 đồng; tháng 6" in text
+    falling = {**LOAN, "method": "declining_balance"}
+    other = {"name": "calc_installment", "args": falling,
+             "result": run_tool("calc_installment", falling)}  # fmt: skip
+    assert "Tháng 1 đến tháng" not in render_tool_results([other])
