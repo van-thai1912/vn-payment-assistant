@@ -20,9 +20,11 @@ Two test sets written for this project; read them with the [caveats](#evaluation
 
 - **v1 (development set):** 50 questions, 42 in scope and 8 out of scope. Prompts, chunking and the
   gate were tuned on it.
-- **v2 (held out):** 20 questions, 17 in scope and 3 out of scope. They were written and checked by
-  hand before any result on them existed, then run once per configuration. Nothing was changed
-  because of a v2 result.
+- **v2 (held out):** 20 questions, 17 in scope and 3 out of scope. They were drafted by Claude Code
+  from the chunk texts and reviewed one by one against their gold texts by a separate Claude
+  session acting as reviewer, with deterministic checks, and the author approved the verdicts, all
+  before any result on them existed. They were then run once per configuration. Nothing was
+  changed because of a v2 result.
 
 | measure | v1 (development) | v2 (held out) |
 |---|---|---|
@@ -324,8 +326,9 @@ runs. a3 would replace a2 only if all of these held:
 
 ## Evaluation
 
-Two test sets, both written for this project from the chunk texts, with gold provisions, and
-checked by hand:
+Two test sets with gold provisions, both drafted for this project by Claude Code from the chunk
+texts and reviewed one by one against their gold texts by a separate Claude session acting as
+reviewer, with deterministic checks; the author approved the verdicts:
 
 - **v1, the development set:** 50 questions. 42 are in scope (lookup, multi-hop, temporal, false
   premise, no diacritics, partial) and 8 out of scope (6 near-domain, 2 off-domain). Prompts,

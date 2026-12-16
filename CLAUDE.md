@@ -281,6 +281,9 @@ tests/       fixtures/ (50-2024-tt-nhnn-vbhn_p31-45.txt: the appendix pages as e
 
 ## Test sets
 
+- Provenance (v1, v2, p2 and v3): the questions were drafted by Claude Code from the chunk texts
+  and reviewed one by one against their gold texts by a separate Claude session acting as
+  reviewer, with deterministic checks; I approved the verdicts.
 - The development set is v1 + v2 + p2. Phase 2 tunes on it (prompts, tools, the agent, the gate).
   - v1 (eval/testset/questions.jsonl, 50 questions): prompts, chunking and the gate of phase 1
     were tuned on it.
@@ -293,8 +296,9 @@ tests/       fixtures/ (50-2024-tt-nhnn-vbhn_p31-45.txt: the appendix pages as e
     lookup. Its pre-review hybrid_noaccent check only flagged misses for the review.
 - v3 (eval/testset/questions_v3.jsonl, 60 questions, source "drafted-v3"): held out for the end
   of phase 2.
-  - Written from the chunk texts and verified before any system ran on it. No v3 question is a
-    near-duplicate of a v1, v2 or p2 question (text similarity, eval.testset_check).
+  - Drafted from the chunk texts and reviewed (see Provenance) before any system ran on it. No
+    v3 question is a near-duplicate of a v1, v2 or p2 question (text similarity,
+    eval.testset_check).
   - Frozen on 2026-12-16 after the review (all 60 verified), sha256
     `e4495d27e991aa1cab3274909d4d88c9e4af1837bda4c934c14b2edf764513d6`. The same value is
     `eval.retrieval.TESTSET_V3_SHA256`; tests/test_held_out.py checks that the file, the
