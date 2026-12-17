@@ -1,10 +1,14 @@
 """Answer evaluation on test set v1: the query step, both refusal levels, citations and numbers,
 context recall, latency and cost. No LLM judges anything here (RAGAS is eval/ragas_eval.py).
 
-Usage:
+Usage (--pipeline defaults to generation.answer.DEFAULT_PIPELINE, the agent since Task 9):
     uv run python -m eval.answer_eval                       # dry run: 5 questions of 5 types
+                                      # (the agent's adds a check_limit, an installment and an
+                                      # appendix question when the test sets have them)
+    uv run python -m eval.answer_eval --dev --full          # the development set, v1 + v2 + p2
+    uv run python -m eval.answer_eval --pipeline classic --full    # classic, all 50 of v1
     uv run python -m eval.answer_eval --limit 10            # the first 10 questions
-    uv run python -m eval.answer_eval --full                # all 50 questions
+    uv run python -m eval.answer_eval --full                # all 50 questions of v1
     uv run python -m eval.answer_eval --answer-effort low   # the effort comparison
     uv run python -m eval.answer_eval --prompt a3           # an answer prompt version
     uv run python -m eval.answer_eval --rescore eval/reports/answers_<ts>.json [--testset …]

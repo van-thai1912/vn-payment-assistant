@@ -77,7 +77,9 @@ from tools import CALC_TOOLS, run_tool, tool_specs
 # 0.02. That is 0.5227 (p2-32) - 0.02 = 0.5027, rounded to 0.503: no development score lies
 # between the two (eval/reports/gate_20261217-031818.json).
 AGENT_GATE_THRESHOLD: float | None = 0.503
-# The graded follow-up is on until the Task 9 decision rule says otherwise (CLAUDE.md).
+# The graded follow-up stays on: by the Task 9 grader rule, on the development set it raised
+# recall where it added chunks (0.815 to 0.885) and its grade call's p50 was 2.38 s, under 3 s
+# (eval/reports/decision_20261217-121833.json). --no-followup turns it off.
 FOLLOWUP_DEFAULT = True
 MAX_TOOL_CALLS = 3
 

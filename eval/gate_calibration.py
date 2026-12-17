@@ -1,9 +1,9 @@
 """Gate calibration: the dense top-1 cosine below which the answer step refuses without an LLM call.
 
-Usage:
+Usage (the pipeline defaults to generation.answer.DEFAULT_PIPELINE, the agent since Task 9):
+    uv run python -m eval.gate_calibration --dev --full    # the agent's calibration (Task 9)
+    uv run python -m eval.gate_calibration --pipeline classic --full    # classic, v1 (Task 5)
     uv run python -m eval.gate_calibration            # dry run: 5 questions of 5 types
-    uv run python -m eval.gate_calibration --full     # all 50 questions (the calibration itself)
-    uv run python -m eval.gate_calibration --pipeline agent --dev --full    # Task 9
 
 For each question:
 1. the query step (cached, so reruns cost nothing): the restored query and the mode; for the
@@ -59,7 +59,7 @@ from eval.retrieval import (
     testset_paths,
     testset_record,
 )
-from generation.answer import PIPELINES, AnswerPipeline, load_pipeline
+from generation.answer import DEFAULT_PIPELINE, PIPELINES, AnswerPipeline, load_pipeline
 from generation.llm import LIMITER, LLM_PACKAGES, model_info
 from generation.prompts import (
     QUERY_PROMPT_VERSION,
@@ -348,7 +348,7 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     add_testset_args(parser, TESTSET_PATH)
-    parser.add_argument("--pipeline", choices=PIPELINES, default="classic")
+    parser.add_argument("--pipeline", choices=PIPELINES, default=DEFAULT_PIPELINE)
     parser.add_argument("--full", action="store_true", help="every question")
     parser.add_argument("--device", default="auto")
     parser.add_argument("--reports-dir", type=Path, default=REPORTS_DIR)

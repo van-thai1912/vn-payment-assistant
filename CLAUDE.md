@@ -25,6 +25,13 @@ Decided for phase 2 (Task 7's open questions):
 - The two appendix chunks over 1,024 bge-m3 tokens (#pl01-nhom-i-3, #pl01-nhom-ii-2) stay as
   they are.
 
+Decided in Task 9, by the rule fixed before the full runs (eval/reports/decision_20261217-121833.json):
+- The agent is the default pipeline of generation.answer and the eval scripts
+  (generation.answer.DEFAULT_PIPELINE). The demo keeps the classic pipeline until Task 10.
+- The graded follow-up stays on (generation.agent.FOLLOWUP_DEFAULT).
+- The agent's gate is 0.503 (generation.agent.AGENT_GATE_THRESHOLD, from
+  eval/reports/gate_20261217-031818.json); classic keeps 0.579.
+
 Phase 1 (2026-12-11 to 2026-12-16): six legal documents with effective-date metadata,
 structure-aware chunking, hybrid retrieval (bge-m3 + BM25, optional reranker), cited answers
 with rule-based checks, test sets v1 and v2, Recall@5, MRR and RAGAS, and a Chainlit demo.
@@ -42,7 +49,7 @@ with rule-based checks, test sets v1 and v2, Recall@5, MRR and RAGAS, and a Chai
   config or scripts: Claude Code would then bill that key instead of my subscription
 - Claude Haiku 5.5 and Sonnet 5.5 return a 400 for any non-default temperature, top_p or top_k,
   so the factory never sets them for Anthropic (temperature 0 only for openai_compat). Effort and
-  max_tokens are set per role (query, answer, judge, calibration); thinking stays adaptive
+  max_tokens are set per role (query, answer, grade, judge, calibration); thinking stays adaptive
 - RAGAS 0.4: the ragas.metrics.collections metrics, with the judge from make_chat_model through
   eval.ragas_eval.RagasChatLLM and bge-m3 through EmbedderRagasEmbedding. user_input is the
   restored query when it differs from the typed question (each row records user_input_source)
@@ -54,10 +61,36 @@ with rule-based checks, test sets v1 and v2, Recall@5, MRR and RAGAS, and a Chai
   telemetry; a uv constraint keeps opentelemetry-sdk below 1.46, which traceloop-sdk 0.64 needs)
 - Check rules: generation.answer.CHECKS_VERSION. c2 (Task 6) exempts from the marker rule a
   sentence that names no provision and whose numbers all come from the question, the restored
-  query or today's date
+  query or today's date. c3 (Task 9): a number from a tool result counts like one from the
+  question; an answer with tool results and no context chunk needs no [n]; "khoản" before an
+  amount ("khoản 20 triệu đồng") is a sum, not a clause reference
 - Answer prompt: generation.prompts.ANSWER_PROMPT_VERSION, a3 since Task 7 (a2 plus one rule
   against over-hedging; it won on test set v1 under a rule fixed before the runs). a2 stays
   available (`--prompt a2`) and keeps its prompt hash
+- Agent (Task 9, generation/agent.py, `--pipeline agent`), a LangGraph StateGraph:
+  - understand: one call, query prompt q3 (UNDERSTAND_PROMPT_VERSION; classic keeps q1): the
+    restored query, the mode, a route (documents, calculation, out_of_scope) and a tool hint;
+    the query cache keeps the route and tool;
+  - out_of_scope: refused (refused_by_route). Installment and savings: straight to their tool,
+    no retrieval. documents and check_limit: hybrid_noaccent top 8, then the gate on the
+    documents route only (AGENT_GATE_THRESHOLD);
+  - corrective step (generation/corrective.py), one round, at most 6 added blocks: appendix links
+    (≤ 4, only when the question asks how a transaction is confirmed: a Phụ lục 01/03 row brings
+    the 02/04 rows of the types it names), reference links (≤ 2, same-document clause references
+    in the top 3 chunks, via get_article), then on the documents route the graded follow-up:
+    one Haiku call (role grade, effort low, prompt g1) and, when it finds the context incomplete,
+    one retrieval adding ≤ 2 chunks (FOLLOWUP_DEFAULT; `--no-followup`);
+  - tools on the calculation route (tool_choice auto, ≤ 3 calls), results in a
+    `<ket_qua_cong_cu>` block and one source line per call;
+  - answer prompt a3t (a3 plus the tool rules: call the tool for every calculation; the
+    installment method from the wording, else equal_payment, said in one sentence with an offer
+    to recompute and no provision cited; never whether a listed payment also counts against the
+    general 100,000,000 limit), then checks c3 and one repair
+- Tools (tools/, contracts in docs/tools.md): calc_installment (equal_payment, declining_balance,
+  flat_rate), calc_savings_interest, check_limit (rows in data/tools/check_limit.yaml) and
+  get_article (tools.articles.ArticleStore: the chunker's own text). Pure functions, JSON in and
+  out, served over MCP unchanged in Task 10; tools.run_tool never raises. The tools and
+  eval/reference_calc.py never import each other
 
 ## Environment
 
@@ -141,28 +174,43 @@ with rule-based checks, test sets v1 and v2, Recall@5, MRR and RAGAS, and a Chai
   6. `<KAGGLE_RUN> wait` (results in runs/vn-payment-retrieval/<run>/)
   7. `uv run python -m eval.kaggle install runs/vn-payment-retrieval/<run>` (copies the indexes,
      cache and report into place and checks that they load here)
-- Answer one question: `uv run python -m generation.answer "câu hỏi"` (`--mode current|all`,
-  `--json`, `--no-gate`, `--rerank`, `--answer-effort low|medium|high`, `--prompt a2|a3`,
-  `--device`)
+- Answer one question: `uv run python -m generation.answer "câu hỏi"` (`--pipeline
+  classic|agent`, default the agent; `--mode current|all`, `--json`, `--no-gate`,
+  `--no-followup`, `--rerank`, `--answer-effort low|medium|high`, `--prompt a2|a3|a3t`, `--device`)
+- Run a tool: `uv run python -m tools <name> '<json>'` (`--list`). PowerShell 5.1 strips the
+  quotes inside a native argument, so escape them there: `uv run python -m tools
+  calc_savings_interest '{\"deposit\": 1000000, \"annual_rate_percent\": 5, \"months\": 12}'`
 - LLM spend so far against the $14 budget: `uv run python -m generation.usage` (the ledger is
   data/processed/usage.jsonl, git-ignored; the query cache is data/processed/query_cache.sqlite)
-- Gate calibration: `uv run python -m eval.gate_calibration` (dry run of 5 questions; `--full`
-  for all 50; eval/reports/gate_{ts}.json). The chosen value goes into
-  generation.answer.GATE_THRESHOLD
-- Answer eval: `uv run python -m eval.answer_eval` (dry run: the first lookup, temporal,
-  false_premise, partial and out_of_scope question; `--limit N`, `--full`, `--answer-effort`,
-  `--concurrency 4`, `--max-cost 1.0`, `--prompt a2|a3`, `--testset`; eval/reports/answers_{ts}.json).
+- Gate calibration: `uv run python -m eval.gate_calibration` (dry run of 5 questions; `--full`;
+  eval/reports/gate_{ts}.json). The agent's (Task 9): `uv run python -m eval.gate_calibration
+  --pipeline agent --dev --full` (the development set with the agent's routing, calculation-only
+  questions left out; leave-one-out, bootstrap and nearby thresholds); the value goes into
+  generation.agent.AGENT_GATE_THRESHOLD. Classic's (v1, Task 5): `--pipeline classic --full`,
+  into generation.answer.GATE_THRESHOLD
+- Answer eval: `uv run python -m eval.answer_eval` (`--pipeline classic|agent`, default the
+  agent; dry run: the first lookup, temporal, false_premise, partial and out_of_scope question,
+  and for the agent also the first check_limit, installment and Phụ lục 02/04 question; `--limit
+  N`, `--full`, `--answer-effort`, `--concurrency 4`, `--max-cost 1.0`, `--prompt a2|a3|a3t`,
+  `--no-followup`, `--testset` (several files), `--dev` (v1 + v2 + p2);
+  eval/reports/answers_{ts}.json, with the agent's metrics: routes, tool calls, calculations,
+  recall at each stage, corrective activity, refusal layers, cost and latency).
   `--rescore <report>` reruns the current checks on saved outputs with no API call and writes
   `answers_<ts>_rescored-<checks version>.json` (never overwrites a report; `--suffix`; with
   `--testset` it also recomputes the gold ranks from that test set); `--compare <report A>
   <report B>` (over-hedging, partial and refusal counts, checks, latency, answerability flips);
   `--estimate-from <answers report>` estimates a run without a dry run
 - RAGAS: `uv run python -m eval.ragas_eval eval/reports/answers_<ts>.json` (dry run of 5 in-scope
-  questions; `--limit N`, `--full`, `--max-cost 1.0`, `--testset`, `--estimate-from <ragas
-  report>`; eval/reports/ragas_{ts}.json)
-- Test set v2 runs (held out: no dry run, each once):
-  `uv run python -m eval.answer_eval --testset eval/testset/questions_v2.jsonl --full --prompt a3
-  --max-cost 0.50 --estimate-from eval/reports/answers_<v1 full run of a3>.json --device cpu`,
+  questions, or every in-scope question of an agent dry run; `--limit N`, `--full`, `--max-cost
+  1.0`, `--testset`, `--dev`, `--estimate-from <ragas report>`; tool results count as contexts;
+  eval/reports/ragas_{ts}.json)
+- Agent decision (Task 9, no API call): `uv run python -m eval.agent_decision --classic <answers
+  v1> <answers v2> <answers p2> --agent <answers, dev> --ragas-classic <ragas v1> <v2> <p2>
+  --ragas-agent <ragas>` (the rule in its docstring; eval/reports/decision_{ts}.json)
+- Test set v2 runs of Task 7 (classic; held out then: no dry run, each once):
+  `uv run python -m eval.answer_eval --pipeline classic --testset eval/testset/questions_v2.jsonl
+  --full --prompt a3 --max-cost 0.50 --estimate-from eval/reports/answers_<v1 full run of
+  a3>.json --device cpu`,
   then `uv run python -m eval.ragas_eval eval/reports/answers_<v2 run>.json --testset
   eval/testset/questions_v2.jsonl --full --max-cost 0.50 --estimate-from eval/reports/ragas_<v1
   full run>.json --device cpu`
@@ -180,20 +228,24 @@ with rule-based checks, test sets v1 and v2, Recall@5, MRR and RAGAS, and a Chai
   eval/reports/demo_gif_{ts}.json)
 - Add new commands here when you create them.
 
-## Layout (phase 1, plus Task 8)
+## Layout (phase 1, plus Tasks 8 and 9)
 
 ```text
-data/        metadata.yaml, raw/ (original files, committed), processed/ (git-ignored)
+data/        metadata.yaml, raw/ (original files, committed), tools/ (check_limit.yaml),
+             processed/ (git-ignored)
 ingestion/   download.py, extract.py, legal_parser.py, tables.py, chunking.py, build_index.py
 retrieval/   embedder.py, bm25.py, hybrid.py, reranker.py, stores/faiss_store.py
-generation/  settings.py, llm.py (model factory, structured calls, limiter), usage.py (prices,
-             ledger), query.py, prompts.py, answer.py, fakes.py (test model)
+generation/  settings.py, llm.py (model factory, structured calls, tool turns, limiter), usage.py
+             (prices, ledger), query.py, prompts.py, answer.py, agent.py (the LangGraph agent),
+             corrective.py (links and the graded follow-up), fakes.py (test model)
+tools/       __init__.py (TOOL_SPECS, run_tool), calc.py, limits.py, articles.py, __main__.py
 guardrails/  references.py, citation_check.py, number_check.py
 eval/        testset/ (questions.jsonl v1, questions_v2.jsonl v2, questions_p2.jsonl p2,
              questions_v3.jsonl v3 held out, review CSVs), retrieval.py (also the test-set
              schema and the v3 guard), gate_calibration.py, answer_eval.py, ragas_eval.py,
              summary.py, answer_summary.py, reference_calc.py (expected results of calculation
-             questions), testset_check.py, reports/
+             questions), testset_check.py, agent_metrics.py (the agent's metrics),
+             agent_decision.py (the Task 9 decision rule), reports/
 app/         ui.py (Chainlit wiring), demo.py (starters, messages, spend guard, starter check);
              Chainlit files: .chainlit/config.toml, .chainlit/translations/vi.json,
              public/theme.json, chainlit.md

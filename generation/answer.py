@@ -25,7 +25,8 @@ query step's end event carries text from the question: the restored query, for d
 
 The agent (Task 9, generation.agent, --pipeline agent) reuses these steps in a LangGraph graph: an
 understand step that also routes, tools, a corrective round and the gate on the documents route
-only. The classic pipeline (above) stays the default until the Task 9 decision.
+only. Since the Task 9 decision it is the default of this CLI and of the eval scripts; the demo
+keeps the classic pipeline (above) until Task 10.
 
 Usage:
     uv run python -m generation.answer "câu hỏi" [--pipeline classic|agent] [--mode current|all]
@@ -80,7 +81,10 @@ from retrieval.runtime import now_vn
 # not a clause reference (guardrails.references). The classic reports are rescored under c3.
 CHECKS_VERSION = "c3"
 PIPELINES = ("classic", "agent")
-DEFAULT_PIPELINE = "classic"
+# The agent since the Task 9 decision: every criterion of the rule fixed before the full runs held
+# on the development set (eval/reports/decision_20261217-121833.json). default_pipeline(), the
+# demo's, stays classic until Task 10.
+DEFAULT_PIPELINE = "agent"
 TOP_K = 8
 RERANK_TOP = 10
 RERANK_MAX_LENGTH = 512
