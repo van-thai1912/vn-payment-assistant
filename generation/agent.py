@@ -331,8 +331,9 @@ class AgentPipeline(AnswerPipeline):
                     complete=verdict.complete, missing=verdict.missing, query=verdict.query
                 )
                 if not verdict.complete and verdict.query.strip():
-                    hits, info = self.retrieve(verdict.query.strip(), mode)
-                    followup["retrieval_ms"] = info["timings_ms"].get("total")
+                    started = time.perf_counter()
+                    hits, _ = self.retrieve(verdict.query.strip(), mode)
+                    followup["retrieval_ms"] = _ms(started)
                     picks = corrective.followup_picks(
                         hits, context, limit=min(corrective.MAX_FOLLOWUP, budget)
                     )

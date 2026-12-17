@@ -25,6 +25,13 @@ The grader rule (the graded follow-up stays on by default) holds when, in the ag
 context recall after the follow-up exceeds the recall before it on the questions where it added
 chunks, and the grade call's p50 latency is at most 3 s.
 
+The configuration that ships is the one judged (an amendment approved on 2026-12-17, after the
+dry runs and before the full runs). When the grader rule ships the follow-up off, criterion 2
+uses the context after the links, and criterion 7 leaves out the follow-up's cost and time (the
+grade call and the retrieval it asked for). The answer-level criteria (1, 3, 4, 5 and 8) stay as
+measured, on answers that had the follow-up's chunks. Criteria 2 and 7 give their figures with
+and without the follow-up either way.
+
 Output: eval/reports/decision_{timestamp}.json and a printed table.
 """
 
@@ -139,6 +146,36 @@ def ragas_check(
     return rows
 
 
+def grader_rule(agent: Sequence[dict[str, Any]], recall: dict[str, Any]) -> dict[str, Any]:
+    """Does the graded follow-up stay on by default? (See the module docstring.)"""
+    followup = recall["where_followup_added"]
+    activity = corrective_metrics(agent)["followup"]
+    grade = activity["grade_ms"] or {}
+    grader = {
+        "graded": activity["graded"],
+        "verdicts": activity["verdicts"],
+        "errors": activity["errors"],
+        "questions_with_followup_chunks": followup["questions"],
+        "recall_before": followup["recall_before_followup"],
+        "recall_after": followup["recall_after_followup"],
+        "gold_units_gained": followup["gold_units_gained"],
+        "grade_p50_ms": grade.get("p50"),
+        "grade_p95_ms": grade.get("p95"),
+        "followup_p50_ms": (activity["followup_ms"] or {}).get("p50"),
+    }
+    grader["keeps_followup_on"] = (
+        followup["questions"] > 0
+        and (followup["recall_after_followup"] or 0) > (followup["recall_before_followup"] or 0)
+        and grade.get("p50") is not None
+        and grade["p50"] <= GRADE_P50_MS
+    )
+    return grader
+
+
+def _ratio(a: float | None, b: float | None) -> float | None:
+    return round(a / b, 3) if a is not None and b else None
+
+
 def decide(
     classic: Sequence[dict[str, Any]],
     agent: Sequence[dict[str, Any]],
@@ -147,6 +184,9 @@ def decide(
     ragas_agent: Sequence[dict[str, Any]] = (),
 ) -> dict[str, Any]:
     criteria: dict[str, Any] = {}
+    recall_a, recall_c = recall_metrics(agent), recall_metrics(classic)
+    grader = grader_rule(agent, recall_a)
+    ships_followup = bool(grader["keeps_followup_on"])
     calc = calculation_metrics(agent)
     tools = tool_call_metrics(agent, run_day)
     criteria["1_calculation"] = {
@@ -157,15 +197,25 @@ def decide(
         "holds": calc["correct"] >= 16 and tools["tool_and_args_correct"] >= 16,
     }
     hop_a, hop_c = appendix_second_hop(agent), appendix_second_hop(classic)
-    recall_a, recall_c = recall_metrics(agent), recall_metrics(classic)
+    stage = "final" if ships_followup else "after_links"
+    hop = hop_a["in_final"] if ships_followup else hop_a["in_after_links"]
+    recall = recall_a["recall_final"] if ships_followup else recall_a["recall_after_links"]
     criteria["2_appendix_and_recall"] = {
-        "agent_second_hop_in_final": hop_a["in_final"],
+        "judged_on": stage,
+        "agent_second_hop": {
+            "retrieved": hop_a["in_retrieved"],
+            "after_links": hop_a["in_after_links"],
+            "final": hop_a["in_final"],
+        },
         "classic_second_hop_in_context": hop_c["in_final"],
         "of": hop_a["questions"],
-        "agent_recall": recall_a["recall_final"],
+        "agent_recall": {
+            "retrieved": recall_a["recall_retrieved"],
+            "after_links": recall_a["recall_after_links"],
+            "final": recall_a["recall_final"],
+        },
         "classic_recall": recall_c["recall_final"],
-        "holds": hop_a["in_final"] >= 10
-        and (recall_a["recall_final"] or 0) >= (recall_c["recall_final"] or 0),
+        "holds": hop >= 10 and (recall or 0) >= (recall_c["recall_final"] or 0),
     }
     in_a, in_c = refused(agent, False), refused(classic, False)
     hedge_a, hedge_c = over_hedged(agent), over_hedged(classic)
@@ -196,20 +246,37 @@ def decide(
         "holds": (routes["accuracy"] or 0) >= 0.90,
     }
     cost_a, cost_c = cost_latency(agent), cost_latency(classic)
-    ca, cc = (
-        cost_a["cost_per_question_without_query_usd"],
-        cost_c["cost_per_question_without_query_usd"],
-    )
-    la = cost_a["latency_ms"]["total_minus_query"]["p50"]
+    cc = cost_c["cost_per_question_without_query_usd"]
     lc = cost_c["latency_ms"]["total_minus_query"]["p50"]
+
+    def variant(cost_key: str, latency_key: str) -> dict[str, Any]:
+        ca, la = cost_a[cost_key], cost_a["latency_ms"][latency_key]["p50"]
+        return {
+            "agent_cost_usd": ca,
+            "cost_ratio": _ratio(ca, cc),
+            "agent_p50_ms": la,
+            "latency_ratio": _ratio(la, lc),
+            "holds": None not in (ca, cc, la, lc) and ca <= 2 * cc and la <= 1.5 * lc,
+        }
+
+    with_followup = variant("cost_per_question_without_query_usd", "total_minus_query")
+    without_followup = variant(
+        "cost_per_question_without_query_and_followup_usd", "total_minus_query_and_followup"
+    )
+    # the grade call alone, without the follow-up retrieval's time
+    without_followup["agent_p50_minus_grade_call_only_ms"] = cost_a["latency_ms"][
+        "total_minus_query_and_grade"
+    ]["p50"]
     criteria["7_cost_and_latency"] = {
-        "agent_cost_without_query_usd": ca,
-        "classic_cost_without_query_usd": cc,
-        "agent_p50_minus_query_ms": la,
-        "classic_p50_minus_query_ms": lc,
-        "holds": ca is not None and cc is not None and la is not None and lc is not None
-        and ca <= 2 * cc and la <= 1.5 * lc,
-    }  # fmt: skip
+        "judged_on": "with_followup" if ships_followup else "without_followup",
+        "measure": "cost per question without the query step; p50 of the whole question minus "
+        "the query step",
+        "classic_cost_usd": cc,
+        "classic_p50_ms": lc,
+        "with_followup": with_followup,
+        "without_followup": without_followup,
+        "holds": (with_followup if ships_followup else without_followup)["holds"],
+    }
     if ragas_classic and ragas_agent:
         rows = ragas_check(ragas_classic, ragas_agent)
         criteria["8_ragas"] = {
@@ -218,26 +285,32 @@ def decide(
         }
     else:
         criteria["8_ragas"] = {"holds": None, "note": "no RAGAS reports given"}
-    followup = recall_a["where_followup_added"]
-    grade = corrective_metrics(agent)["followup"]["grade_ms"] or {}
-    grader = {
-        "questions_with_followup_chunks": followup["questions"],
-        "recall_before": followup["recall_before_followup"],
-        "recall_after": followup["recall_after_followup"],
-        "gold_units_gained": followup["gold_units_gained"],
-        "grade_p50_ms": grade.get("p50"),
-    }
-    grader["keeps_followup_on"] = (
-        followup["questions"] > 0
-        and (followup["recall_after_followup"] or 0) > (followup["recall_before_followup"] or 0)
-        and grade.get("p50") is not None
-        and grade["p50"] <= GRADE_P50_MS
-    )
+    with_chunks = [
+        r["id"]
+        for r in agent
+        if (r.get("corrective") or {}).get("final_k", 0)
+        > (r.get("corrective") or {}).get("after_links_k", 0)
+    ]
+    if ships_followup:
+        note = "The follow-up ships on: every criterion is judged as measured."
+    else:
+        note = (
+            "The follow-up ships off: criterion 2 is judged on the context after the links and "
+            "criterion 7 without the follow-up's cost and time (the grade call and its "
+            "retrieval). Criteria 1, 3, 4, 5 and 8 are judged on the answers as measured; "
+            f"{len(with_chunks)} of them had the follow-up's chunks."
+        )
     results = [c["holds"] for c in criteria.values() if c["holds"] is not None]
     return {
         "criteria": criteria,
         "agent_becomes_default": all(results),
         "grader": grader,
+        "shipped": {
+            "followup": ships_followup,
+            "answers_with_followup_chunks": len(with_chunks),
+            "ids": with_chunks,
+            "note": note,
+        },
     }
 
 
@@ -265,7 +338,9 @@ def main(argv: list[str] | None = None) -> int:
         "experiment": "agent_decision",
         "timestamp": now_vn().isoformat(timespec="seconds"),
         "git": git_info(),
-        "rule": "fixed in the Task 9 plan before any full run (see this module's docstring)",
+        "rule": "fixed in the Task 9 plan before any full run; the configuration that ships is "
+        "judged (amendment approved on 2026-12-17, before the full runs; see this module's "
+        "docstring)",
         "inputs": {
             "classic": [p.name for p in args.classic],
             "agent": args.agent.name,
@@ -280,8 +355,9 @@ def main(argv: list[str] | None = None) -> int:
     for name, row in result["criteria"].items():
         shown = {k: v for k, v in row.items() if k not in ("layers_agent", "wrong", "holds")}
         print(f"{name:<34} holds={row['holds']}  {json.dumps(shown, ensure_ascii=False)}")
-    print(f"agent becomes the default: {result['agent_becomes_default']}")
     print(f"graded follow-up stays on: {result['grader']['keeps_followup_on']} {result['grader']}")
+    print(result["shipped"]["note"])
+    print(f"agent becomes the default: {result['agent_becomes_default']}")
     print(f"report: {path}")
     return 0
 

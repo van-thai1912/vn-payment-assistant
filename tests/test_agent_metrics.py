@@ -87,8 +87,9 @@ def test_recall_at_each_stage_and_the_appendix_hop():
     assert out["where_followup_added"]["recall_before_followup"] == 0.0
     assert out["where_followup_added"]["recall_after_followup"] == 1.0
     hop = agent_metrics.appendix_second_hop([linked, followed])
-    assert hop == {"questions": 1, "in_retrieved": 0, "in_final": 1,
-                   "rows": [{"id": "l", "in_retrieved": False, "in_final": True}]}  # fmt: skip
+    assert hop == {"questions": 1, "in_retrieved": 0, "in_after_links": 1, "in_final": 1,
+                   "rows": [{"id": "l", "in_retrieved": False, "in_after_links": True,
+                             "in_final": True}]}  # fmt: skip
 
 
 def test_refusal_layers_take_the_first_layer():
@@ -110,6 +111,34 @@ def test_cost_and_latency_without_the_query_step():
     out = agent_metrics.cost_latency(rows)
     assert out["cost_per_question_without_query_usd"] == 0.003
     assert out["latency_ms"]["total_minus_query"]["p50"] == 6500.0
+    assert out["cost_per_question_without_query_and_followup_usd"] == 0.003  # no grade stage
+    assert out["latency_ms"]["total_minus_query_and_followup"]["p50"] == 6500.0
+
+
+def graded(qid, retrieval_ms=500.0, **extra):
+    """A documents-route record whose graded follow-up ran (4 s, $0.002) and added two chunks."""
+    return record(
+        qid,
+        route={"route": "documents"},
+        corrective={"retrieved_k": 8, "after_links_k": 9, "final_k": 11,
+                    "followup": {"ran": True, "complete": False, "retrieval_ms": retrieval_ms}},
+        usage={"cost_usd": 0.006,
+               "by_stage": {"query": {"cost_usd": 0.001}, "grade": {"cost_usd": 0.002}}},
+        timings_ms={"query": 1000.0, "grade": 4000.0, "answer": 8000.0, "total": 16_000.0},
+        **extra,
+    )  # fmt: skip
+
+
+def test_the_follow_up_is_left_out_of_cost_and_latency_on_request():
+    out = agent_metrics.cost_latency([graded("a"), graded("b", retrieval_ms=None)])
+    assert out["cost_per_question_without_query_usd"] == 0.005
+    assert out["cost_per_question_without_query_and_followup_usd"] == 0.003
+    latency = out["latency_ms"]
+    assert latency["total_minus_query"]["p50"] == 15_000.0
+    assert latency["total_minus_query_and_grade"]["p50"] == 11_000.0
+    assert latency["total_minus_query_and_followup"]["p50"] == 10_750.0  # 10,500 and 11,000
+    follow = agent_metrics.corrective_metrics([graded("a")])["followup"]
+    assert follow["grade_ms"]["p50"] == 4000.0 and follow["followup_ms"]["p50"] == 4500.0
 
 
 # --- dry run and estimate ---------------------------------------------------------------------
@@ -242,6 +271,32 @@ def test_decide_applies_every_criterion():
     assert criteria["8_ragas"]["holds"] is None
     assert result["agent_becomes_default"] is False
     assert result["grader"]["keeps_followup_on"] is False
+
+
+def test_a_follow_up_that_ships_off_is_judged_without_it():
+    """The follow-up adds chunks but no gold the links had not found, and its grade call takes
+    4 s: it ships off, so criterion 2 reads the context after the links and criterion 7 leaves
+    out its cost and time. With it, the agent would be 15 s against classic's 9 s (> 1.5×)."""
+    gold = [{"slug": "x", "appendix": "02"}]
+    classic = [record(f"d{i}", "multi_hop", gold=gold, context_gold_ranks=[None])
+               for i in range(10)]  # fmt: skip
+    agent = [graded(f"d{i}", qtype="multi_hop", gold=gold, retrieval_gold_ranks=[None],
+                    links_gold_ranks=[9], context_gold_ranks=[9]) for i in range(10)]  # fmt: skip
+    result = agent_decision.decide(classic, agent, None)
+    assert result["grader"]["keeps_followup_on"] is False
+    assert result["grader"]["recall_before"] == result["grader"]["recall_after"] == 1.0
+    second = result["criteria"]["2_appendix_and_recall"]
+    assert second["judged_on"] == "after_links" and second["holds"]
+    assert second["agent_second_hop"] == {"retrieved": 0, "after_links": 10, "final": 10}
+    cost = result["criteria"]["7_cost_and_latency"]
+    assert cost["judged_on"] == "without_followup" and cost["holds"]
+    assert cost["with_followup"]["holds"] is False
+    assert cost["with_followup"]["agent_p50_ms"] == 15_000.0 and cost["classic_p50_ms"] == 9000.0
+    assert cost["without_followup"]["agent_p50_ms"] == 10_500.0
+    assert cost["without_followup"]["agent_cost_usd"] == 0.003
+    assert cost["without_followup"]["agent_p50_minus_grade_call_only_ms"] == 11_000.0
+    assert result["shipped"]["followup"] is False
+    assert result["shipped"]["answers_with_followup_chunks"] == 10
 
 
 def test_records_of_refuses_a_question_in_two_reports():

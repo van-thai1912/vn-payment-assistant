@@ -18,7 +18,7 @@
 - refusal layers: for each question, the first layer that refuses it: the route, the gate (its
   recorded decision, on the documents route only), or the model (answerability "none");
 - cost and latency per question, also without the query step (whose cache state differs between
-  runs).
+  runs), and without the query step and the graded follow-up (the grade call and its retrieval).
 Classic records (no route, no tool calls) get the layers, recall, cost and latency too, so the
 decision script (eval.agent_decision) can compare the two pipelines with the same functions.
 """
@@ -236,25 +236,28 @@ def recall_metrics(records: Sequence[dict[str, Any]]) -> dict[str, Any]:
 
 
 def appendix_second_hop(records: Sequence[dict[str, Any]]) -> dict[str, Any]:
-    """The questions with Phụ lục 02/04 gold: is every such unit in the retrieved chunks, and in
-    the final context?"""
+    """The questions with Phụ lục 02/04 gold: is every such unit in the retrieved chunks, in the
+    context after the links, and in the final context?"""
     rows = []
     for r in records:
         gold = r.get("gold") or []
         idx = [i for i, g in enumerate(gold) if str(g.get("appendix")) in ("02", "04")]
         if not idx or not r.get("context_gold_ranks"):
             continue
-        retrieved, final = _stage_ranks(r, "retrieval"), r["context_gold_ranks"]
+        retrieved, links = _stage_ranks(r, "retrieval"), _stage_ranks(r, "links")
+        final = r["context_gold_ranks"]
         rows.append(
             {
                 "id": r["id"],
                 "in_retrieved": all(retrieved[i] is not None for i in idx),
+                "in_after_links": all(links[i] is not None for i in idx),
                 "in_final": all(final[i] is not None for i in idx),
             }
         )
     return {
         "questions": len(rows),
         "in_retrieved": sum(1 for row in rows if row["in_retrieved"]),
+        "in_after_links": sum(1 for row in rows if row["in_after_links"]),
         "in_final": sum(1 for row in rows if row["in_final"]),
         "rows": rows,
     }
@@ -270,6 +273,7 @@ def corrective_metrics(records: Sequence[dict[str, Any]]) -> dict[str, Any]:
         added.update(b["source"] for b in blocks)
     graded = [r for r in rows if (r["corrective"].get("followup") or {}).get("ran")]
     grade_ms = [r["timings_ms"]["grade"] for r in graded if "grade" in r.get("timings_ms", {})]
+    own_ms = [followup_ms(r) for r in graded]
     verdicts = Counter(str(r["corrective"]["followup"].get("complete")) for r in graded)
     return {
         "questions": len(rows),
@@ -286,6 +290,10 @@ def corrective_metrics(records: Sequence[dict[str, Any]]) -> dict[str, Any]:
             "errors": sum(1 for r in graded if r["corrective"]["followup"].get("error")),
             "grade_ms": {"p50": percentile(grade_ms, 50), "p95": percentile(grade_ms, 95)}
             if grade_ms
+            else None,
+            # the grade call plus the retrieval it asked for, when it asked for one
+            "followup_ms": {"p50": percentile(own_ms, 50), "p95": percentile(own_ms, 95)}
+            if own_ms
             else None,
         },
     }
@@ -324,19 +332,34 @@ def refusal_layers(records: Sequence[dict[str, Any]]) -> dict[str, Any]:
     return {"out_of_scope": tally(oos), "in_scope": tally(inside)}
 
 
-def cost_latency(records: Sequence[dict[str, Any]]) -> dict[str, Any]:
-    def query_cost(r: dict[str, Any]) -> float:
-        return float(((r.get("usage") or {}).get("by_stage") or {}).get("query", {}).get(
-            "cost_usd", 0.0))  # fmt: skip
+def stage_cost(record: dict[str, Any], stage: str) -> float:
+    by_stage = (record.get("usage") or {}).get("by_stage") or {}
+    return float((by_stage.get(stage) or {}).get("cost_usd", 0.0))
 
+
+def followup_ms(record: dict[str, Any]) -> float:
+    """The graded follow-up's own time in a record: the grade call and the retrieval it asked for.
+    A configuration without the follow-up makes neither."""
+    timings = record.get("timings_ms") or {}
+    followup = (record.get("corrective") or {}).get("followup") or {}
+    return float(timings.get("grade") or 0.0) + float(followup.get("retrieval_ms") or 0.0)
+
+
+def cost_latency(records: Sequence[dict[str, Any]]) -> dict[str, Any]:
+    """Cost and latency per question; also without the query step (whose cache state differs
+    between runs), and without the query step and the graded follow-up (the configuration with
+    the follow-up off: its answers still had the follow-up's chunks, which only the answer
+    stage's own figures would show)."""
     costs = [float((r.get("usage") or {}).get("cost_usd", 0.0)) for r in records]
-    no_query = [c - query_cost(r) for c, r in zip(costs, records, strict=True)]
-    totals = [r["timings_ms"]["total"] for r in records if "total" in r.get("timings_ms", {})]
-    minus = [
-        r["timings_ms"]["total"] - r["timings_ms"].get("query", 0.0)
-        for r in records
-        if "total" in r.get("timings_ms", {})
+    no_query = [c - stage_cost(r, "query") for c, r in zip(costs, records, strict=True)]
+    no_followup = [c - stage_cost(r, "grade") for c, r in zip(no_query, records, strict=True)]
+    timed = [r for r in records if "total" in r.get("timings_ms", {})]
+    totals = [r["timings_ms"]["total"] for r in timed]
+    minus = [r["timings_ms"]["total"] - r["timings_ms"].get("query", 0.0) for r in timed]
+    minus_grade = [
+        m - float(r["timings_ms"].get("grade") or 0.0) for m, r in zip(minus, timed, strict=True)
     ]
+    minus_followup = [m - followup_ms(r) for m, r in zip(minus, timed, strict=True)]
     stages: dict[str, Any] = {}
     for stage in ("query", "retrieve", "correct", "grade", "tools", "answer", "repair"):
         values = [r["timings_ms"][stage] for r in records if stage in r.get("timings_ms", {})]
@@ -344,14 +367,23 @@ def cost_latency(records: Sequence[dict[str, Any]]) -> dict[str, Any]:
             stages[stage] = {"n": len(values), "p50": percentile(values, 50),
                              "p95": percentile(values, 95)}  # fmt: skip
     n = len(records)
+
+    def spread(values: Sequence[float]) -> dict[str, Any]:
+        return {"p50": percentile(values, 50), "p95": percentile(values, 95)}
+
     return {
         "questions": n,
         "cost_per_question_usd": round(sum(costs) / n, 6) if n else None,
         "cost_per_question_without_query_usd": round(sum(no_query) / n, 6) if n else None,
+        "cost_per_question_without_query_and_followup_usd": round(sum(no_followup) / n, 6)
+        if n
+        else None,
         "total_usd": round(sum(costs), 6),
         "latency_ms": {
-            "total": {"p50": percentile(totals, 50), "p95": percentile(totals, 95)},
-            "total_minus_query": {"p50": percentile(minus, 50), "p95": percentile(minus, 95)},
+            "total": spread(totals),
+            "total_minus_query": spread(minus),
+            "total_minus_query_and_grade": spread(minus_grade),
+            "total_minus_query_and_followup": spread(minus_followup),
             "stages": stages,
         },
     }

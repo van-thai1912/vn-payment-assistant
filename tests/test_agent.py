@@ -190,6 +190,7 @@ def test_an_incomplete_grade_adds_at_most_two_followup_chunks(make_agent):
     result = agent.answer(LIMIT_Q)
     corrective = result.corrective
     assert corrective["followup"]["complete"] is False
+    assert isinstance(corrective["followup"]["retrieval_ms"], float)
     assert corrective["retrieved_k"] == 2 and 1 <= corrective["final_k"] - 2 <= 2
     added = [e for e in result.context if e["added_by"] == "followup"]
     assert len(added) == corrective["final_k"] - 2
