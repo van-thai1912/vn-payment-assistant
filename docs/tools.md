@@ -162,6 +162,12 @@ What each kind covers:
     khoản 1"), at most 300,000,000 a month.
 - One kind per call. Since 2025-11-05 the text does not say whether a listed payment also draws
   on the general limit, so the tool does not decide it, and no test question depends on it.
+- The answer rule that goes with this (prompt a3t, Task 9) covers the text in force from
+  2025-11-05. An answer never says whether a payment listed in khoản 3 Điều 26 also counts
+  against the general 100,000,000 limit, since that text does not say, and gives only the
+  wording of khoản 3. Before 2025-11-05 the original khoản 2 điểm b Điều 26 exempts those
+  payments in words ("Quy định tại khoản 1 Điều này không áp dụng đối với: … b) Các giao dịch
+  thanh toán: …"), so an answer for an earlier date that quotes it is right (p2-05 in Task 9).
 
 Outputs:
 - `limit`: the legal maximum per month. It is a maximum ("tối đa" in khoản 1, "không vượt quá" in

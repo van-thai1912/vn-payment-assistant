@@ -85,7 +85,10 @@ with rule-based checks, test sets v1 and v2, Recall@5, MRR and RAGAS, and a Chai
   - answer prompt a3t (a3 plus the tool rules: call the tool for every calculation; the
     installment method from the wording, else equal_payment, said in one sentence with an offer
     to recompute and no provision cited; never whether a listed payment also counts against the
-    general 100,000,000 limit), then checks c3 and one repair
+    general 100,000,000 limit), then checks c3 and one repair. The listed-payments rule covers
+    the text in force from 2025-11-05, whose khoản 3 Điều 26 does not say. Before that date the
+    original khoản 2 điểm b Điều 26 exempts those payments in words, so an answer for an earlier
+    date that quotes it is right (p2-05, accepted in Task 9). The prompt stays as it ran
 - Tools (tools/, contracts in docs/tools.md): calc_installment (equal_payment, declining_balance,
   flat_rate), calc_savings_interest, check_limit (rows in data/tools/check_limit.yaml) and
   get_article (tools.articles.ArticleStore: the chunker's own text). Pure functions, JSON in and
