@@ -1,0 +1,372 @@
+{
+ "experiment": "fix_decision",
+ "timestamp": "2026-12-17T18:09:17+07:00",
+ "git": {
+  "commit": "763cbab1a933c09647a924d493abe73933bf561c",
+  "dirty": false
+ },
+ "rule": "fixed in the Task 10 plan before the dry run, with your two amendments (recall after the links; the final context may lose one gold unit) (see this module's docstring)",
+ "inputs": {
+  "classic": [
+   "answers_20261214-204619_rescored-c3.json",
+   "answers_20261216-113512_rescored-c3.json",
+   "answers_20261217-112231.json"
+  ],
+  "previous": "answers_20261217-113029.json",
+  "agent": "answers_20261217-180022.json"
+ },
+ "conditions": {
+  "A_task9_criteria_against_classic": {
+   "criteria": {
+    "1_calculation": true,
+    "2_appendix_and_recall": true,
+    "3_in_scope_refusals_and_partial": true,
+    "4_out_of_scope_refused": true,
+    "5_checks_on_common_answers": true,
+    "6_route_accuracy": true,
+    "7_cost_and_latency": true
+   },
+   "holds": true
+  },
+  "B_against_task9_agent": {
+   "by_criterion": {
+    "1": [
+     {
+      "name": "calculations right",
+      "ag2": 18,
+      "task9_agent": 20,
+      "holds": false
+     },
+     {
+      "name": "tool calls right",
+      "ag2": 19,
+      "task9_agent": 20,
+      "holds": true
+     }
+    ],
+    "2": [
+     {
+      "name": "second hop in the final context",
+      "ag2": 12,
+      "task9_agent": 12,
+      "holds": true
+     },
+     {
+      "name": "recall after the links (no drop)",
+      "ag2": 0.8577981651376145,
+      "task9_agent": 0.8577981651376145,
+      "holds": true
+     },
+     {
+      "name": "gold units in the final context",
+      "ag2": 146,
+      "task9_agent": 145,
+      "holds": true
+     }
+    ],
+    "3": [
+     {
+      "name": "in-scope refused",
+      "ag2": 0,
+      "task9_agent": 1,
+      "holds": true
+     },
+     {
+      "name": "full answers labelled partial",
+      "ag2": 33,
+      "task9_agent": 22,
+      "holds": false
+     }
+    ],
+    "4": [
+     {
+      "name": "out-of-scope refused",
+      "ag2": 19,
+      "task9_agent": 19,
+      "holds": true
+     }
+    ],
+    "5": [
+     {
+      "name": "checks passed on the common answers",
+      "ag2": 99,
+      "task9_agent": 97,
+      "holds": true
+     }
+    ],
+    "6": [
+     {
+      "name": "route accuracy",
+      "ag2": 0.9643,
+      "task9_agent": 0.9643,
+      "holds": true
+     }
+    ]
+   },
+   "criterion_7_reported": {
+    "ag2_cost_without_query_usd": 0.003387,
+    "task9_cost_without_query_usd": 0.003408,
+    "ag2_p50_minus_query_ms": 13095.1,
+    "task9_p50_minus_query_ms": 13217.5
+   },
+   "holds": false
+  },
+  "C_p2_52_not_refused": {
+   "layer": null,
+   "holds": true
+  },
+  "D_fewer_calculation_repairs": {
+   "ag2": [
+    "p2-01",
+    "p2-06"
+   ],
+   "task9_agent": [
+    "p2-05",
+    "p2-06",
+    "p2-09",
+    "p2-10",
+    "p2-11",
+    "p2-14",
+    "p2-15",
+    "p2-16",
+    "p2-19",
+    "p2-20"
+   ],
+   "holds": true
+  },
+  "E_absence_claims_halved": {
+   "ag2": 3,
+   "task9_agent": 42,
+   "at_most": 21,
+   "holds": true,
+   "sentences_ag2": [
+    {
+     "id": "p2-04",
+     "sentence": "Văn bản không nói rõ các khoản này có tính vào hạn mức chung 100 triệu đồng hay không."
+    },
+    {
+     "id": "p2-34",
+     "sentence": "Văn bản không quy định một con số cố định."
+    },
+    {
+     "id": "p2-51",
+     "sentence": "Tài liệu không nói rõ giao dịch của bạn thuộc trường hợp nào nên mình chưa xác định chắc được."
+    }
+   ],
+   "sentences_task9_agent": [
+    {
+     "id": "seed-04",
+     "sentence": "Các văn bản này chỉ nói chung là “thông tin sinh trắc học”, không nêu cụ thể là khuôn mặt hay vân tay, nên phần này văn bản không quy định cụ thể."
+    },
+    {
+     "id": "seed-09",
+     "sentence": "Vì vậy, nếu ví của bạn hiển thị 50 triệu, mức đó có thể là hạn mức do tổ chức cung ứng ví cấp cho bạn, trong phạm vi quy định trên; các văn bản hiện có không nêu lý do cụ thể cho mức này."
+    },
+    {
+     "id": "q15",
+     "sentence": "Văn bản không nêu riêng cá cược trực tuyến, nên việc hoạt động đó có thuộc phạm vi đánh bạc hay không cần đối chiếu thêm quy định pháp luật liên quan."
+    },
+    {
+     "id": "q16",
+     "sentence": "Văn bản không quy định một chu kỳ đổi cố định."
+    },
+    {
+     "id": "q22",
+     "sentence": "Các văn bản hiện có không quy định cụ thể thời hạn hay thủ tục để nhận lại số tiền này, nên phần đó chưa được nêu rõ."
+    },
+    {
+     "id": "q24",
+     "sentence": "Các văn bản hiện có không quy định cách xác định người thừa kế hợp pháp hay hồ sơ, thủ tục để nhận tiền, nên phần này cần tìm theo quy định pháp luật khác."
+    },
+    {
+     "id": "q27",
+     "sentence": "Các văn bản hiện có không quy định các bước khác cần làm ngay, như khóa tài khoản hay đổi mật khẩu."
+    },
+    {
+     "id": "q27",
+     "sentence": "Văn bản không quy định thời hạn cụ thể để thông báo."
+    },
+    {
+     "id": "q29",
+     "sentence": "Các văn bản hiện có không quy định rõ người 16 tuổi có được tự mở ví trên app hay không, nên phần này chưa được trả lời."
+    },
+    {
+     "id": "q31",
+     "sentence": "Các văn bản hiện có không quy định thời hạn đóng ví cho trường hợp này."
+    },
+    {
+     "id": "q36",
+     "sentence": "Các văn bản hiện có không quy định riêng việc chuyển cho người khác có bắt buộc OTP hay không, nên không so sánh được hai trường hợp."
+    },
+    {
+     "id": "q39",
+     "sentence": "Tài liệu không nói thanh toán đơn hàng có thuộc Nhóm I.3 hay không, nên không xác định được mức xác nhận cho trường hợp của bạn."
+    },
+    {
+     "id": "q41",
+     "sentence": "Các văn bản hiện có không quy định mức phí cụ thể khi rút tiền từ ví điện tử về tài khoản ngân hàng."
+    },
+    {
+     "id": "q42",
+     "sentence": "Các văn bản hiện có không quy định hạn mức tối đa theo ngày hoặc cho mỗi lần chuyển tiền từ ví điện tử, nên phần này chưa được trả lời."
+    },
+    {
+     "id": "q43",
+     "sentence": "Văn bản hiện có quy định cơ chế hoàn trả tiền chuyển nhầm, nhưng không quy định thời gian tiền về."
+    },
+    {
+     "id": "q44",
+     "sentence": "Văn bản hiện có không quy định số tháng cụ thể để ví điện tử bị đóng do không phát sinh giao dịch."
+    },
+    {
+     "id": "q45",
+     "sentence": "Các văn bản pháp luật hiện có không quy định lãi suất tiền gửi tiết kiệm online kỳ hạn 6 tháng, nên tôi không thể nêu mức lãi suất hiện nay."
+    },
+    {
+     "id": "q49",
+     "sentence": "Các văn bản pháp luật hiện có trong tài liệu không quy định thời hạn ngân hàng phải trả lại thẻ ATM bị nuốt."
+    },
+    {
+     "id": "v2-02",
+     "sentence": "Các văn bản hiện có không quy định cách đổi số điện thoại nhận OTP, nhưng quy định khi nào ngân hàng phải xác thực bạn và bằng cách nào."
+    },
+    {
+     "id": "v2-02",
+     "sentence": "Văn bản không quy định thủ tục cụ thể để thay đổi số điện thoại đã đăng ký."
+    },
+    {
+     "id": "v2-05",
+     "sentence": "Văn bản không quy định cụ thể số lần sai tối đa do từng đơn vị đặt, cũng như các bước xác minh chi tiết khi mở khóa, nên bạn nên liên hệ đơn vị cung cấp ứng dụng để biết cụ thể."
+    },
+    {
+     "id": "v2-06",
+     "sentence": "Văn bản không nêu tổng giao dịch trong ngày của bạn nên không xác định được chính xác loại nào."
+    },
+    {
+     "id": "v2-07",
+     "sentence": "Văn bản không nêu giá trị T, nên cần biết tổng giao dịch cùng nhóm trong ngày để xác định loại."
+    },
+    {
+     "id": "v2-12",
+     "sentence": "Các văn bản hiện có không quy định mọi lần nạp tiền đều phải xác thực khuôn mặt, và cũng không quy định ngưỡng số tiền được miễn xác thực."
+    },
+    {
+     "id": "v2-16",
+     "sentence": "Văn bản hiện có không quy định số ngày cụ thể để công ty ví điện tử phải ngừng xử lý, nên phần này chưa được trả lời."
+    },
+    {
+     "id": "v2-17",
+     "sentence": "Các văn bản hiện có không quy định thời gian chờ trước khi được chuyển tiền sau khi đăng nhập lần đầu trên thiết bị mới."
+    },
+    {
+     "id": "v2-18",
+     "sentence": "Các văn bản hiện có không quy định lãi suất tối đa một năm đối với vay tiêu dùng trên app ngân hàng, nên không thể xác định mức lãi suất này từ tài liệu được cung cấp."
+    },
+    {
+     "id": "p2-09",
+     "sentence": "Các văn bản hiện có không quy định cách tính lãi cụ thể cho khoản vay mua hàng trả góp của cửa hàng, nên số liệu có thể khác nếu hợp đồng quy định cách tính khác."
+    },
+    {
+     "id": "p2-13",
+     "sentence": "Các văn bản pháp luật được cung cấp không có quy định nào về chương trình trả góp này, nên kết quả chỉ dựa trên phép tính với thông tin bạn đã nêu."
+    },
+    {
+     "id": "p2-25",
+     "sentence": "Các văn bản trong tài liệu không quy định mức phí chuyển tiền sang Mỹ qua ngân hàng cũng như thời gian để người nhận nhận được tiền, nên không thể trả lời phần này."
+    },
+    {
+     "id": "p2-30",
+     "sentence": "Các văn bản hiện có không quy định số phút cụ thể."
+    },
+    {
+     "id": "p2-35",
+     "sentence": "Văn bản không quy định cụm từ 'làm việc' là điều kiện riêng để mở ví."
+    },
+    {
+     "id": "p2-36",
+     "sentence": "Các văn bản hiện có không quy định riêng về nhân viên kế toán thông thường, nên không khẳng định được trường hợp này ngoài cách ủy quyền nêu trên."
+    },
+    {
+     "id": "p2-45",
+     "sentence": "Các văn bản hiện có không quy định trường hợp tự tạo tài khoản mà không qua nhận biết khách hàng."
+    },
+    {
+     "id": "p2-47",
+     "sentence": "Văn bản hiện có không quy định mẫu hay hồ sơ kèm theo thông báo."
+    },
+    {
+     "id": "p2-48",
+     "sentence": "Chưa hoàn toàn đúng: các văn bản hiện có không quy định người chuyển tiền bắt buộc phải có tài khoản ngân hàng hoặc ví điện tử."
+    },
+    {
+     "id": "p2-48",
+     "sentence": "Các văn bản không quy định điều kiện đối với người chuyển tiền không dùng tài khoản hay ví nào."
+    },
+    {
+     "id": "p2-52",
+     "sentence": "Các văn bản hiện có không quy định loại giao dịch và hình thức xác thực tối thiểu cho khoản chuyển 800 triệu đồng sang ngân hàng khác bằng internet banking."
+    },
+    {
+     "id": "p2-55",
+     "sentence": "Các văn bản hiện có không nêu tên cơ quan chuyên trách này."
+    },
+    {
+     "id": "p2-58",
+     "sentence": "Các văn bản hiện có không quy định người dùng có bắt buộc làm theo hay không, cũng không nêu hậu quả pháp lý nếu không làm theo."
+    },
+    {
+     "id": "p2-58",
+     "sentence": "Vì vậy, đây là các nội dung ngân hàng phải hướng dẫn, còn việc tuân thủ của khách hàng thì văn bản không quy định."
+    },
+    {
+     "id": "p2-60",
+     "sentence": "Văn bản không quy định thẻ trả trước là ví điện tử."
+    }
+   ]
+  }
+ },
+ "turned_by": {
+  "3": {
+   "p2-06": "1c_tool_results",
+   "p2-39": "1b_refusal_prompt",
+   "p2-43": "1b_refusal_prompt",
+   "p2-44": "1b_refusal_prompt",
+   "p2-51": "1a_links",
+   "p2-56": "1b_refusal_prompt",
+   "q13": "1b_refusal_prompt",
+   "q15": "1b_refusal_prompt",
+   "q20": "1b_refusal_prompt",
+   "q23": "1b_refusal_prompt",
+   "v2-03": "1a_links",
+   "v2-05": "1b_refusal_prompt",
+   "v2-06": "1a_links",
+   "v2-07": "1a_links",
+   "v2-09": "1b_refusal_prompt"
+  }
+ },
+ "revert": {
+  "1a_links": [
+   "criterion 3"
+  ],
+  "1b_refusal_prompt": [
+   "criterion 3"
+  ],
+  "1c_tool_results": [
+   "criterion 1 or D",
+   "criterion 3"
+  ]
+ },
+ "stop": null,
+ "ship": null,
+ "decision": "revert 1a_links, 1b_refusal_prompt, 1c_tool_results: the default becomes ag3 = ag2 without them (no second run unless approved)",
+ "task9_criteria_recomputed": {
+  "1_calculation": true,
+  "2_appendix_and_recall": true,
+  "3_in_scope_refusals_and_partial": true,
+  "4_out_of_scope_refused": true,
+  "5_checks_on_common_answers": true,
+  "6_route_accuracy": true,
+  "7_cost_and_latency": true,
+  "8_ragas": null
+ }
+}
