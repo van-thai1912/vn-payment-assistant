@@ -71,10 +71,12 @@ from retrieval.hybrid import MODES
 from retrieval.runtime import now_vn
 from tools import CALC_TOOLS, run_tool, tool_specs
 
-# The agent's gate: the dense top-1 cosine below which the documents route refuses. Until the
-# Task 9 calibration on the development set (eval.gate_calibration --pipeline agent --dev
-# --full), the classic value; see CLAUDE.md for the calibrated value and its report.
-AGENT_GATE_THRESHOLD: float | None = 0.579
+# The agent's gate: the dense top-1 cosine below which the documents route refuses. Set in Task 9
+# by the rule fixed before any score was seen: the lowest in-scope score of the questions the
+# agent routes to documents on the development set (calculation-only questions left out), minus
+# 0.02. That is 0.5227 (p2-32) - 0.02 = 0.5027, rounded to 0.503: no development score lies
+# between the two (eval/reports/gate_20261217-031818.json).
+AGENT_GATE_THRESHOLD: float | None = 0.503
 # The graded follow-up is on until the Task 9 decision rule says otherwise (CLAUDE.md).
 FOLLOWUP_DEFAULT = True
 MAX_TOOL_CALLS = 3
