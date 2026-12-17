@@ -1,0 +1,253 @@
+{
+ "experiment": "agent_decision",
+ "timestamp": "2026-12-17T12:18:32+07:00",
+ "git": {
+  "commit": "72ffd2c7f5083a6c1dfe7e9605100a598a2c2731",
+  "dirty": false
+ },
+ "rule": "fixed in the Task 9 plan before any full run; the configuration that ships is judged (amendment approved on 2026-12-17, before the full runs; see this module's docstring)",
+ "inputs": {
+  "classic": [
+   "answers_20261214-204619_rescored-c3.json",
+   "answers_20261216-113512_rescored-c3.json",
+   "answers_20261217-112231.json"
+  ],
+  "agent": "answers_20261217-113029.json",
+  "ragas_classic": [
+   "ragas_20261216-114152.json",
+   "ragas_20261216-114945.json",
+   "ragas_20261217-114332.json"
+  ],
+  "ragas_agent": "ragas_20261217-115525.json"
+ },
+ "criteria": {
+  "1_calculation": {
+   "agent_correct": 20,
+   "classic_correct": 2,
+   "agent_tool_calls_correct": 20,
+   "of": 20,
+   "holds": true
+  },
+  "2_appendix_and_recall": {
+   "judged_on": "final",
+   "agent_second_hop": {
+    "retrieved": 5,
+    "after_links": 12,
+    "final": 12
+   },
+   "classic_second_hop_in_context": 5,
+   "of": 13,
+   "agent_recall": {
+    "retrieved": 0.8135,
+    "after_links": 0.8578,
+    "final": 0.8869
+   },
+   "classic_recall": 0.8135,
+   "holds": true
+  },
+  "3_in_scope_refusals_and_partial": {
+   "agent_refused": [
+    "p2-52"
+   ],
+   "classic_refused": [
+    "v2-04",
+    "p2-09",
+    "p2-10",
+    "p2-11",
+    "p2-12",
+    "p2-13",
+    "p2-14",
+    "p2-15",
+    "p2-16",
+    "p2-17",
+    "p2-18",
+    "p2-19",
+    "p2-20",
+    "p2-31",
+    "p2-32",
+    "p2-38",
+    "p2-43",
+    "p2-45",
+    "p2-52"
+   ],
+   "agent_over_hedged": 22,
+   "classic_over_hedged": 34,
+   "holds": true
+  },
+  "4_out_of_scope_refused": {
+   "agent": 19,
+   "classic": 19,
+   "of": 19,
+   "layers_agent": {
+    "seed-07": "route",
+    "seed-08": "route",
+    "q45": "model",
+    "q46": "model",
+    "q47": "route",
+    "q48": "route",
+    "q49": "model",
+    "q50": "route",
+    "v2-18": "model",
+    "v2-19": "route",
+    "v2-20": "route",
+    "p2-21": "route",
+    "p2-22": "route",
+    "p2-23": "route",
+    "p2-24": "route",
+    "p2-25": "model",
+    "p2-26": "route",
+    "p2-27": "route",
+    "p2-28": "route"
+   },
+   "holds": true
+  },
+  "5_checks_on_common_answers": {
+   "questions": 102,
+   "classic_passed": 98,
+   "agent_passed": 97,
+   "holds": true
+  },
+  "6_route_accuracy": {
+   "accuracy": 0.9643,
+   "wrong": [
+    {
+     "id": "q45",
+     "expected": "out_of_scope",
+     "got": "documents"
+    },
+    {
+     "id": "q46",
+     "expected": "out_of_scope",
+     "got": "documents"
+    },
+    {
+     "id": "q49",
+     "expected": "out_of_scope",
+     "got": "documents"
+    },
+    {
+     "id": "v2-18",
+     "expected": "out_of_scope",
+     "got": "documents"
+    },
+    {
+     "id": "p2-25",
+     "expected": "out_of_scope",
+     "got": "documents"
+    }
+   ],
+   "holds": true
+  },
+  "7_cost_and_latency": {
+   "judged_on": "with_followup",
+   "measure": "cost per question without the query step; p50 of the whole question minus the query step",
+   "classic_cost_usd": 0.002632,
+   "classic_p50_ms": 10295.8,
+   "with_followup": {
+    "agent_cost_usd": 0.003408,
+    "cost_ratio": 1.295,
+    "agent_p50_ms": 13217.5,
+    "latency_ratio": 1.284,
+    "holds": true
+   },
+   "without_followup": {
+    "agent_cost_usd": 0.00289,
+    "cost_ratio": 1.098,
+    "agent_p50_ms": 11176.3,
+    "latency_ratio": 1.086,
+    "holds": true,
+    "agent_p50_minus_grade_call_only_ms": 11211.25
+   },
+   "holds": true
+  },
+  "8_ragas": {
+   "faithfulness": {
+    "questions": 121,
+    "classic": 0.8149,
+    "agent": 0.8284,
+    "holds": true
+   },
+   "factual_correctness": {
+    "questions": 121,
+    "classic": 0.4446,
+    "agent": 0.5472,
+    "holds": true
+   },
+   "holds": true
+  }
+ },
+ "agent_becomes_default": true,
+ "grader": {
+  "graded": 101,
+  "verdicts": {
+   "True": 51,
+   "False": 50
+  },
+  "errors": 0,
+  "questions_with_followup_chunks": 45,
+  "recall_before": 0.8148,
+  "recall_after": 0.8852,
+  "gold_units_gained": 7,
+  "grade_p50_ms": 2376.0,
+  "grade_p95_ms": 4510.1,
+  "followup_p50_ms": 2611.3,
+  "keeps_followup_on": true
+ },
+ "shipped": {
+  "followup": true,
+  "answers_with_followup_chunks": 50,
+  "ids": [
+   "seed-04",
+   "seed-05",
+   "q17",
+   "q23",
+   "q24",
+   "q25",
+   "q26",
+   "q27",
+   "q28",
+   "q29",
+   "q31",
+   "q32",
+   "q41",
+   "q42",
+   "q43",
+   "q44",
+   "q45",
+   "q46",
+   "q49",
+   "v2-02",
+   "v2-04",
+   "v2-05",
+   "v2-07",
+   "v2-08",
+   "v2-09",
+   "v2-10",
+   "v2-12",
+   "v2-16",
+   "v2-17",
+   "v2-18",
+   "p2-25",
+   "p2-29",
+   "p2-30",
+   "p2-31",
+   "p2-32",
+   "p2-34",
+   "p2-36",
+   "p2-44",
+   "p2-47",
+   "p2-49",
+   "p2-53",
+   "p2-54",
+   "p2-55",
+   "p2-56",
+   "p2-57",
+   "p2-59",
+   "p2-63",
+   "p2-64",
+   "p2-68",
+   "p2-69"
+  ],
+  "note": "The follow-up ships on: every criterion is judged as measured."
+ }
+}
