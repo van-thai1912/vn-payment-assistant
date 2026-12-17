@@ -1,0 +1,417 @@
+{
+ "experiment": "fix_replay",
+ "timestamp": "2026-12-17T13:33:12+07:00",
+ "git": {
+  "commit": "b492edc2a02aa7f09492a2680175201322bece8e",
+  "dirty": false
+ },
+ "input": "answers_20261217-113029.json",
+ "fidelity": {
+  "mismatches": [],
+  "note": "the ag1 replay must reproduce the recorded links, their gold ranks and the first-pass checks; an empty list means it does"
+ },
+ "links": {
+  "recorded": {
+   "recall_after_links": 0.8578,
+   "second_hop_after_links": 12
+  },
+  "ag1_replay": {
+   "recall_after_links": 0.8578,
+   "units_found_after_links": 138,
+   "second_hop_after_links": 12
+  },
+  "ag2_replay": {
+   "recall_after_links": 0.8578,
+   "units_found_after_links": 138,
+   "second_hop_after_links": 12
+  },
+  "questions_whose_links_change": [
+   "seed-06",
+   "q39",
+   "v2-02",
+   "v2-03",
+   "v2-06",
+   "v2-07",
+   "p2-51",
+   "p2-52"
+  ],
+  "documents_route_questions_given_room_for_the_followup": [
+   "seed-06",
+   "q39",
+   "v2-03",
+   "p2-51",
+   "p2-52"
+  ],
+  "slots_freed": 14,
+  "rows": [
+   {
+    "id": "seed-06",
+    "route": "documents",
+    "about_card": false,
+    "ag1_links": [
+     "50-2024-tt-nhnn-vbhn#pl04-loai-f",
+     "50-2024-tt-nhnn-vbhn#pl04-loai-g",
+     "50-2024-tt-nhnn-vbhn#pl03-dong-1",
+     "50-2024-tt-nhnn-vbhn#pl02-loai-b",
+     "50-2024-tt-nhnn-vbhn#d11-k7",
+     "50-2024-tt-nhnn-vbhn#d11-k8"
+    ],
+    "ag2_links": [
+     "50-2024-tt-nhnn-vbhn#pl02-loai-b",
+     "50-2024-tt-nhnn-vbhn#pl02-loai-c",
+     "50-2024-tt-nhnn-vbhn#pl02-loai-d",
+     "50-2024-tt-nhnn-vbhn#d11-k7",
+     "50-2024-tt-nhnn-vbhn#d11-k8"
+    ],
+    "followup_room_ag1": 0,
+    "followup_room_ag2": 1,
+    "links_gold_ranks_ag1": [
+     4,
+     5
+    ],
+    "links_gold_ranks_ag2": [
+     4,
+     5
+    ]
+   },
+   {
+    "id": "q39",
+    "route": "documents",
+    "about_card": false,
+    "ag1_links": [
+     "50-2024-tt-nhnn-vbhn#pl02-loai-a",
+     "50-2024-tt-nhnn-vbhn#pl02-loai-c",
+     "50-2024-tt-nhnn-vbhn#pl04-loai-e",
+     "50-2024-tt-nhnn-vbhn#pl03-dong-1",
+     "50-2024-tt-nhnn-vbhn#d11-k3",
+     "50-2024-tt-nhnn-vbhn#d11-k4"
+    ],
+    "ag2_links": [
+     "50-2024-tt-nhnn-vbhn#pl02-loai-a",
+     "50-2024-tt-nhnn-vbhn#pl02-loai-c",
+     "50-2024-tt-nhnn-vbhn#d11-k3",
+     "50-2024-tt-nhnn-vbhn#d11-k4"
+    ],
+    "followup_room_ag1": 0,
+    "followup_room_ag2": 2,
+    "links_gold_ranks_ag1": [
+     null,
+     9,
+     2
+    ],
+    "links_gold_ranks_ag2": [
+     null,
+     9,
+     2
+    ]
+   },
+   {
+    "id": "v2-02",
+    "route": "documents",
+    "about_card": false,
+    "ag1_links": [
+     "50-2024-tt-nhnn-vbhn#pl04-loai-e",
+     "50-2024-tt-nhnn-vbhn#pl04-loai-g",
+     "50-2024-tt-nhnn-vbhn#pl03-dong-1"
+    ],
+    "ag2_links": [],
+    "followup_room_ag1": 3,
+    "followup_room_ag2": 6,
+    "links_gold_ranks_ag1": [
+     null,
+     null
+    ],
+    "links_gold_ranks_ag2": [
+     null,
+     null
+    ]
+   },
+   {
+    "id": "v2-03",
+    "route": "documents",
+    "about_card": false,
+    "ag1_links": [
+     "50-2024-tt-nhnn-vbhn#pl02-loai-c",
+     "50-2024-tt-nhnn-vbhn#pl02-loai-d",
+     "50-2024-tt-nhnn-vbhn#pl04-loai-f",
+     "50-2024-tt-nhnn-vbhn#pl04-loai-g",
+     "50-2024-tt-nhnn-vbhn#d11-k7",
+     "50-2024-tt-nhnn-vbhn#d11-k8"
+    ],
+    "ag2_links": [
+     "50-2024-tt-nhnn-vbhn#pl02-loai-c",
+     "50-2024-tt-nhnn-vbhn#pl02-loai-d",
+     "50-2024-tt-nhnn-vbhn#d11-k7",
+     "50-2024-tt-nhnn-vbhn#d11-k8"
+    ],
+    "followup_room_ag1": 0,
+    "followup_room_ag2": 2,
+    "links_gold_ranks_ag1": [
+     1
+    ],
+    "links_gold_ranks_ag2": [
+     1
+    ]
+   },
+   {
+    "id": "v2-06",
+    "route": "documents",
+    "about_card": false,
+    "ag1_links": [
+     "50-2024-tt-nhnn-vbhn#pl02-loai-b",
+     "50-2024-tt-nhnn-vbhn#pl02-loai-c",
+     "50-2024-tt-nhnn-vbhn#pl02-loai-d",
+     "50-2024-tt-nhnn-vbhn#pl04-loai-f"
+    ],
+    "ag2_links": [
+     "50-2024-tt-nhnn-vbhn#pl02-loai-b",
+     "50-2024-tt-nhnn-vbhn#pl02-loai-c",
+     "50-2024-tt-nhnn-vbhn#pl02-loai-d"
+    ],
+    "followup_room_ag1": 2,
+    "followup_room_ag2": 3,
+    "links_gold_ranks_ag1": [
+     1,
+     10
+    ],
+    "links_gold_ranks_ag2": [
+     1,
+     10
+    ]
+   },
+   {
+    "id": "v2-07",
+    "route": "documents",
+    "about_card": false,
+    "ag1_links": [
+     "50-2024-tt-nhnn-vbhn#pl02-loai-b",
+     "50-2024-tt-nhnn-vbhn#pl02-loai-c",
+     "50-2024-tt-nhnn-vbhn#pl02-loai-d",
+     "50-2024-tt-nhnn-vbhn#pl04-loai-e"
+    ],
+    "ag2_links": [
+     "50-2024-tt-nhnn-vbhn#pl02-loai-b",
+     "50-2024-tt-nhnn-vbhn#pl02-loai-c",
+     "50-2024-tt-nhnn-vbhn#pl02-loai-d"
+    ],
+    "followup_room_ag1": 2,
+    "followup_room_ag2": 3,
+    "links_gold_ranks_ag1": [
+     4,
+     3,
+     10
+    ],
+    "links_gold_ranks_ag2": [
+     4,
+     3,
+     10
+    ]
+   },
+   {
+    "id": "p2-51",
+    "route": "documents",
+    "about_card": false,
+    "ag1_links": [
+     "50-2024-tt-nhnn-vbhn#pl02-loai-a",
+     "50-2024-tt-nhnn-vbhn#pl02-loai-b",
+     "50-2024-tt-nhnn-vbhn#pl02-loai-c",
+     "50-2024-tt-nhnn-vbhn#pl02-loai-d",
+     "50-2024-tt-nhnn-vbhn#d11-k7",
+     "50-2024-tt-nhnn-vbhn#d11-k8"
+    ],
+    "ag2_links": [
+     "50-2024-tt-nhnn-vbhn#pl02-loai-a",
+     "50-2024-tt-nhnn-vbhn#pl02-loai-b",
+     "50-2024-tt-nhnn-vbhn#pl02-loai-c",
+     "50-2024-tt-nhnn-vbhn#pl02-loai-d",
+     "50-2024-tt-nhnn-vbhn#d11-k7"
+    ],
+    "followup_room_ag1": 0,
+    "followup_room_ag2": 1,
+    "links_gold_ranks_ag1": [
+     7,
+     10
+    ],
+    "links_gold_ranks_ag2": [
+     7,
+     10
+    ]
+   },
+   {
+    "id": "p2-52",
+    "route": "documents",
+    "about_card": false,
+    "ag1_links": [
+     "50-2024-tt-nhnn-vbhn#pl02-loai-d",
+     "50-2024-tt-nhnn-vbhn#pl04-loai-f",
+     "50-2024-tt-nhnn-vbhn#pl04-loai-g",
+     "50-2024-tt-nhnn-vbhn#pl03-dong-1",
+     "50-2024-tt-nhnn-vbhn#d11-k7",
+     "50-2024-tt-nhnn-vbhn#d11-k8"
+    ],
+    "ag2_links": [
+     "50-2024-tt-nhnn-vbhn#pl02-loai-d",
+     "50-2024-tt-nhnn-vbhn#d11-k7",
+     "50-2024-tt-nhnn-vbhn#d11-k8"
+    ],
+    "followup_room_ag1": 0,
+    "followup_room_ag2": 3,
+    "links_gold_ranks_ag1": [
+     null,
+     6,
+     null
+    ],
+    "links_gold_ranks_ag2": [
+     null,
+     6,
+     null
+    ]
+   }
+  ]
+ },
+ "tool_results": {
+  "calculation_questions": 20,
+  "needed_repair_r1": [
+   "p2-05",
+   "p2-06",
+   "p2-09",
+   "p2-10",
+   "p2-11",
+   "p2-14",
+   "p2-15",
+   "p2-16",
+   "p2-19",
+   "p2-20"
+  ],
+  "would_need_repair_r2": [
+   "p2-05",
+   "p2-06"
+  ],
+  "rows": [
+   {
+    "id": "p2-01",
+    "needed_repair": false,
+    "would_need_repair_with_r2": false,
+    "problems_with_r2": []
+   },
+   {
+    "id": "p2-02",
+    "needed_repair": false,
+    "would_need_repair_with_r2": false,
+    "problems_with_r2": []
+   },
+   {
+    "id": "p2-03",
+    "needed_repair": false,
+    "would_need_repair_with_r2": false,
+    "problems_with_r2": []
+   },
+   {
+    "id": "p2-04",
+    "needed_repair": false,
+    "would_need_repair_with_r2": false,
+    "problems_with_r2": []
+   },
+   {
+    "id": "p2-05",
+    "needed_repair": true,
+    "would_need_repair_with_r2": true,
+    "problems_with_r2": [
+     "Con số \"tháng 2\" không có trong các đoạn được dẫn [3] hay trong câu hỏi: \"Nếu ngày 20/10/2025 bạn chuyển thêm 6 triệu đồng, tổng giao dịch trong tháng 10 sẽ là 102 \"."
+    ]
+   },
+   {
+    "id": "p2-06",
+    "needed_repair": true,
+    "would_need_repair_with_r2": true,
+    "problems_with_r2": [
+     "Con số \"tháng 3\" không có trong các đoạn được dẫn [1] hay trong câu hỏi: \"Nếu chi thêm 28 triệu đồng, tổng giao dịch trong tháng 7/2025 là 103 triệu đồng, vượt hạn \"."
+    ]
+   },
+   {
+    "id": "p2-07",
+    "needed_repair": false,
+    "would_need_repair_with_r2": false,
+    "problems_with_r2": []
+   },
+   {
+    "id": "p2-08",
+    "needed_repair": false,
+    "would_need_repair_with_r2": false,
+    "problems_with_r2": []
+   },
+   {
+    "id": "p2-09",
+    "needed_repair": true,
+    "would_need_repair_with_r2": false,
+    "problems_with_r2": []
+   },
+   {
+    "id": "p2-10",
+    "needed_repair": true,
+    "would_need_repair_with_r2": false,
+    "problems_with_r2": []
+   },
+   {
+    "id": "p2-11",
+    "needed_repair": true,
+    "would_need_repair_with_r2": false,
+    "problems_with_r2": []
+   },
+   {
+    "id": "p2-12",
+    "needed_repair": false,
+    "would_need_repair_with_r2": false,
+    "problems_with_r2": []
+   },
+   {
+    "id": "p2-13",
+    "needed_repair": false,
+    "would_need_repair_with_r2": false,
+    "problems_with_r2": []
+   },
+   {
+    "id": "p2-14",
+    "needed_repair": true,
+    "would_need_repair_with_r2": false,
+    "problems_with_r2": []
+   },
+   {
+    "id": "p2-15",
+    "needed_repair": true,
+    "would_need_repair_with_r2": false,
+    "problems_with_r2": []
+   },
+   {
+    "id": "p2-16",
+    "needed_repair": true,
+    "would_need_repair_with_r2": false,
+    "problems_with_r2": []
+   },
+   {
+    "id": "p2-17",
+    "needed_repair": false,
+    "would_need_repair_with_r2": false,
+    "problems_with_r2": []
+   },
+   {
+    "id": "p2-18",
+    "needed_repair": false,
+    "would_need_repair_with_r2": false,
+    "problems_with_r2": []
+   },
+   {
+    "id": "p2-19",
+    "needed_repair": true,
+    "would_need_repair_with_r2": false,
+    "problems_with_r2": []
+   },
+   {
+    "id": "p2-20",
+    "needed_repair": true,
+    "would_need_repair_with_r2": false,
+    "problems_with_r2": []
+   }
+  ]
+ }
+}
