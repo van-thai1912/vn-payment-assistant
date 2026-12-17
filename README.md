@@ -11,10 +11,11 @@ a local demo. Phase 2, in progress, adds an agent and an MCP server. The agent r
 question, computes installments, savings interest and wallet limits with tools, and fetches
 related provisions in one corrective step.
 
-![The demo answers five questions: the monthly e-wallet limit, a question typed without diacritics, whether a decree has been amended and from when, a partial answer and an out-of-scope refusal](docs/demo.gif)
+![The demo answers five questions with the agent: a limit check typed without diacritics, computed with a tool; an installment, computed with a tool; a transfer's type and how it must be confirmed, from two appendix tables; which ID papers opened a wallet before and now; and an out-of-scope refusal](docs/demo.gif)
 
-*The Chainlit demo (`uv run chainlit run app/ui.py`), recorded with `scripts/record_demo.py`;
-waiting time is cut.*
+*The Chainlit demo (`uv run chainlit run app/ui.py`) answering with the agent, recorded with
+`scripts/record_demo.py`; waiting time is cut. Its steps show the route, the passages the agent
+added and the tool calls.*
 
 ## Key results
 
@@ -42,6 +43,10 @@ project; read them with the [caveats](#evaluation).
 
 The v1 answers ran with the query step's results already in its cache, so the v1 latency and
 cost leave out the query call. On v2 that call took about 1.3 s (p50) and $0.0002 per question.
+
+The agent, which answers by default since phase 2, is compared with this pipeline on the
+development set in [Agent against the one-pass pipeline](#agent-against-the-one-pass-pipeline-development-set).
+Its held-out results come at the end of phase 2.
 
 ## Example
 
@@ -81,45 +86,79 @@ the wallets of merchants. Source: Article 26 of Circular 40/2024/TT-NHNN, consol
 
 ## How it works
 
+The assistant answers with an agent, a LangGraph graph (`generation/agent.py`):
+
 ```mermaid
 flowchart TD
-    Q["Question in Vietnamese, diacritics optional"] --> QS["Query step: Claude Haiku 5.5, effort low, cached<br/>restore diacritics, expand abbreviations,<br/>mode: current rules or all versions"]
-    QS --> R["Hybrid retrieval, top 8 chunks<br/>bge-m3 dense on FAISS + BM25 on syllables and bigrams,<br/>reciprocal rank fusion"]
-    R --> G{"Gate: dense top-1 cosine at least 0.579?"}
+    Q["Question in Vietnamese, diacritics optional"] --> U["Understand: Claude Haiku 5.5, effort low, cached<br/>restore diacritics, expand abbreviations,<br/>pick the mode, the route and the tool"]
+    U -- "out of scope" --> RR["Refusal, no answer call"]
+    U -- "installment or savings interest" --> T["Tool calls, at most 3<br/>calc_installment, calc_savings_interest, check_limit"]
+    U -- "documents, or a limit check" --> R["Hybrid retrieval, top 8 chunks<br/>bge-m3 on FAISS + BM25 on syllables and bigrams,<br/>reciprocal rank fusion"]
+    R --> G{"Documents route:<br/>dense top-1 cosine at least 0.503?"}
     G -- no --> RG["Refusal, no answer call"]
-    G -- yes --> A["Answer call: Claude Haiku 5.5, effort medium<br/>[n] markers, word-for-word quotes,<br/>answerability full / partial / none"]
+    G -- "yes, or a limit check" --> C["Corrective step, one round, at most 6 passages:<br/>Phụ lục 02/04 rows for the types a Phụ lục 01/03 row names,<br/>clauses the top chunks refer to,<br/>a graded follow-up search (documents route)"]
+    C -- "limit check" --> T
+    C -- documents --> A
+    T --> A["Answer call: Claude Haiku 5.5, effort medium<br/>[n] markers, word-for-word quotes, tool results,<br/>answerability full / partial / none"]
     A --> N{"Answerability none?"}
     N -- yes --> RM["Refusal from the content"]
-    N -- no --> C{"Rule-based checks<br/>markers, quotes, cited articles, numbers"}
-    C -- pass --> OK["Answer and source list built from chunk metadata"]
-    C -- fail --> REP["One repair call with the problems found"]
-    REP --> C2{"Checks again"}
-    C2 -- pass --> OK
-    C2 -- fail --> F["The output with fewer problems,<br/>shown as not verified"]
+    N -- no --> K{"Rule-based checks<br/>markers, quotes, cited articles, numbers"}
+    K -- pass --> OK["Answer and source list built by code"]
+    K -- fail --> REP["One repair call with the problems found"]
+    REP --> K2{"Checks again"}
+    K2 -- pass --> OK
+    K2 -- fail --> F["The output with fewer problems,<br/>shown as not verified"]
 ```
 
-1. **Query step.** Claude Haiku 5.5 (effort low) restores diacritics, expands common
-   abbreviations (ck, tk, vdt, …) and picks the mode: current rules, or all versions for
-   questions about what applied before a change. Results are cached in SQLite.
+1. **Understand.** One Claude Haiku 5.5 call (effort low, cached in SQLite) restores diacritics,
+   expands common abbreviations (ck, tk, vdt, …), picks the mode (current rules, or all versions
+   for questions about what applied before a change) and routes the question: to the documents,
+   to a calculation and its tool, or out of scope. An out-of-scope question is refused here,
+   with no answer call.
 2. **Retrieval.** bge-m3 embeddings on FAISS and BM25 over syllables and syllable bigrams, with an
    accent-free BM25 index for queries without diacritics, fused by reciprocal rank fusion. The
    model gets the top 8 chunks, each with a status line built from the metadata: in force,
-   repealed, not yet in force, or about to be amended.
-3. **Gate.** When the best dense match scores below 0.579, the question is refused without an
-   answer call.
-4. **Answer.** Claude Haiku 5.5 (effort medium) answers only from the numbered chunks, puts [n]
-   after each claim, copies a word-for-word quote from each cited chunk and labels the answer
-   full, partial or none. It says what the documents do not cover only for parts of the question
-   itself, and labels the answer partial only when such a part is left unanswered (prompt a3; see
-   [design decision 8](#8-a-rule-against-over-hedging-tested-on-held-out-questions)). It corrects
-   a false premise first and gives both versions, with their dates, for before/after questions.
-   The source list under the answer is built by code from chunk metadata, never by the model.
-5. **Checks and one repair.** See [design decision 6](#6-rule-based-checks-with-one-repair).
+   repealed, not yet in force, or about to be amended. Installment and savings questions skip
+   it: they need only their tool.
+3. **Gate.** On the documents route, a question whose best dense match scores below 0.503 is
+   refused without an answer call. With the router in front it is a safety net: on the
+   development set it refused no in-scope question, and the out-of-scope ones were refused by
+   the router or the model.
+4. **Corrective step.** One round adds at most 6 passages:
+   - **appendix links:** when the question asks how a transaction must be confirmed, a Phụ lục 01
+     or 03 row (which type the transaction is) brings the Phụ lục 02 or 04 rows of the types it
+     names (how each type is confirmed), the second hop one retrieval rarely made;
+   - **reference links:** clauses of the same document that the top 3 chunks refer to, fetched
+     with the `get_article` tool;
+   - **a graded follow-up** on the documents route: one Claude Haiku 5.5 call judges whether the
+     passages answer the question and, when they do not, one more search adds up to 2 chunks.
+5. **Tools.** On the calculation route the model calls `calc_installment`,
+   `calc_savings_interest` or `check_limit`, at most 3 times. The tools are pure functions with
+   JSON in and out (contracts in `docs/tools.md`); each result enters the context with a source
+   line. The answer names the method or the convention it used and cites no provision for the
+   arithmetic.
+6. **Answer.** Claude Haiku 5.5 (effort medium) answers only from the numbered passages and the
+   tool results, puts [n] after each claim, copies a word-for-word quote from each cited passage
+   and labels the answer full, partial or none. It says what the documents do not cover only for
+   parts of the question itself, and labels the answer partial only when such a part is left
+   unanswered (prompt a3t: a3, see
+   [design decision 8](#8-a-rule-against-over-hedging-tested-on-held-out-questions), plus the
+   tool rules). It corrects a false premise first and gives both versions, with their dates, for
+   before/after questions. The source list under the answer is built by code from chunk
+   metadata and the tool calls, never by the model.
+7. **Checks and one repair.** See [design decision 6](#6-rule-based-checks-with-one-repair); a
+   number from a tool result counts like one from the question.
+
+The one-pass pipeline of phase 1 (retrieve once, a gate at 0.579, answer, checks) stays
+available: `--pipeline classic` on the command line and a setting in the demo. The
+[evaluation](#evaluation) tables below are its own, except the
+[comparison with the agent](#agent-against-the-one-pass-pipeline-development-set).
 
 Every chat model comes from one factory (`generation/llm.py`). Claude Haiku 5.5 rejects
 non-default sampling parameters, so none are sent; the factory can also point at an
-OpenAI-compatible server such as vLLM. The pipeline is `generation.answer.answer_question()`,
-and the demo (`app/ui.py`) shows its stages as steps.
+OpenAI-compatible server such as vLLM. The corrective step is `generation/corrective.py` and the
+tools are in `tools/`. `generation.answer.answer_question()` runs the agent or the one-pass
+pipeline, and the demo (`app/ui.py`) shows the stages as steps.
 
 ## Data
 
@@ -525,6 +564,68 @@ Prompt a3 against prompt a2 on the same questions, each run once (`eval/reports/
 Held out: test set v2 was written and verified before any result on it existed; each configuration ran on it once, and nothing was changed because of a result on it.
 <!-- answer-eval-v2:end -->
 
+### Agent against the one-pass pipeline (development set)
+
+These are results on the questions the agent was designed and tuned on: the development set (v1,
+v2 and p2, 140 questions: 121 in scope, 19 out of scope). p2 (70 questions) was written for what
+phase 2 tunes: calculations, questions near the gate, false premises, multi-hop and temporal
+questions. The held-out results, on test set v3, come at the end of phase 2.
+
+The agent ran once on the 140 questions; the one-pass pipeline's figures join its runs on v1 and
+v2 (phase 1) and on p2. Every run had 4 requests in parallel, with retrieval on a laptop CPU,
+and every answer is checked under the same rules:
+
+- **one-pass pipeline,** prompt a3: `answers_20261214-204619_rescored-c3.json` (v1),
+  `answers_20261216-113512_rescored-c3.json` (v2) and `answers_20261217-112231.json` (p2); RAGAS
+  `ragas_20261216-114152.json`, `ragas_20261216-114945.json` and `ragas_20261217-114332.json`;
+- **agent ag1,** the agent that answers: `answers_20261217-113029.json`; RAGAS
+  `ragas_20261217-115525.json`.
+
+The rule was fixed before the full runs (`eval/agent_decision.py`, report
+`decision_20261217-121833.json`), and every criterion holds:
+
+| # | criterion | one-pass pipeline | agent ag1 |
+|---|---|---|---|
+| 1 | calculations right ≥ 16 of 20, and tool calls right ≥ 16 | 2 | 20; tool calls 20 |
+| 2 | Phụ lục 02/04 gold in the final context ≥ 10 of 13, and recall@8 of the gold units ≥ the one-pass pipeline's | 5; 0.814 | 12; 0.887 |
+| 3 | in-scope questions refused, and "should be full" answers labelled partial, each ≤ the one-pass pipeline's | 19; 34 | 1; 22 |
+| 4 | out-of-scope questions refused (of 19) ≥ the one-pass pipeline's | 19 | 19 |
+| 5 | checks passed after a repair, on the 102 in-scope questions both answered, ≥ the one-pass pipeline's − 2 | 98 | 97 |
+| 6 | route accuracy ≥ 0.90 | – | 0.964 |
+| 7 | cost per question ≤ 2× the one-pass pipeline's, and p50 latency ≤ 1.5× (both without the query step) | $0.00263; 10.3 s | $0.00341 (1.30×); 13.2 s (1.28×) |
+| 8 | RAGAS faithfulness and factual correctness ≥ the one-pass pipeline's − 0.05, on the 121 both scored | 0.815; 0.445 | 0.828; 0.547 |
+
+- **Calculations:** the one-pass pipeline refused the 12 installment and savings questions and
+  got 2 of the 8 limit checks right. A calculation counts as right when the answer states the
+  amount the question asks for.
+- **RAGAS:** the gain comes almost entirely from the 20 calculation questions. On the other 101,
+  faithfulness and context precision are a little lower for the agent (0.832 against 0.849,
+  0.725 against 0.758), with more passages in the context, not all of them relevant; context
+  recall and factual correctness are higher (0.906 against 0.834, 0.529 against 0.495).
+- **Cost and latency** leave out the query step, whose cache state differed between the runs.
+  The agent's p95 is 29.4 s.
+
+**Three fixes tested, none shipped.** Phase 2 then tested fixes for three weaknesses of ag1 on the
+same 140 questions, under a rule fixed before the runs: every criterion above must still hold,
+and none may get worse than ag1's by more than one question. The weaknesses: p2-52, the one
+in-scope refusal (appendix links for card payments and reference links filled all 6 slots, so
+the follow-up search never ran); answers that say the documents do not regulate something the
+retrieved passages merely lack; and 10 of the 20 calculation answers needing a repair for a
+number the model worked out itself.
+
+- **ag2** (`answers_20261217-180022.json`): links only from the appendix rows that fit the
+  question, with one slot kept for the follow-up; a refusal wording that names what the passages
+  lack; tool results that also state those derived values. It answered p2-52 and cut the
+  calculation repairs to 2 and the "documents do not regulate" sentences from 42 to 3, but
+  labelled 33 full answers partial (limit 23).
+- **ag3** (`answers_20261217-190617.json`): ag2 with ag1's answer prompt. It labelled 24 partial,
+  p2-52 among them (refused under ag1, answered partial).
+
+Every other condition held for both. Neither ships (`fix_decision_20261217-190602.json`,
+`fix_decision_20261217-191627.json`), so the table above stays ag1's. The partial label also
+varies between runs: of the 12 answers ag3 labelled partial and ag1 did not, 9 are on questions
+the fixes do not change, and 10 answers went the other way.
+
 ## Limitations and roadmap
 
 **Limitations**
@@ -532,17 +633,31 @@ Held out: test set v2 was written and verified before any result on it existed; 
 - Six documents. Nghị định 436/2026/NĐ-CP is flagged but not indexed, since only an image scan
   of it is published so far.
 - Each question is answered on its own; there is no conversation memory.
-- An answer takes about 10–12 s (p50), and about 30 s when a repair is needed. The demo shows
-  progress steps instead of streaming.
-- **Appendix questions need two hops.** A transaction's type comes from Phụ lục 01 and its
-  confirmation method from Phụ lục 02 or 04. Retrieval rarely brings both. In the retrieval
-  evaluation the method chunk was missing from the top 10 in each of the four held-out questions
-  that need it; the answer pipeline, which searches with the restored query, found it for one.
-  The model then names the type and says the method is not in its context.
-- **Some over-hedging is left.** With prompt a3, 5 of the 31 v1 answers whose context held every
-  gold provision are still labelled partial.
-- **The gate threshold was tuned on v1.** On v2 it would refuse one in-scope question (top-1
-  score 0.568 against 0.579).
+- **The agent was designed and tuned on the development set,** and every agent figure in this
+  README comes from it. Its held-out results come at the end of phase 2.
+- **Latency:** on the development set the agent takes 13.2 s a question at the median and 29.4 s
+  at the 95th percentile, leaving out the query step. The demo shows progress steps instead of
+  streaming.
+- **Appendix links follow every row named.** A transaction's type comes from Phụ lục 01 and its
+  confirmation method from Phụ lục 02 or 04. The links bring the method for 12 of the 13
+  development questions that need it (one retrieval: 5); the one they miss, v2-12, never
+  retrieves its Phụ lục 01 row. On p2-52, a bank transfer, they added card-payment rows, which
+  with the reference links filled all 6 slots: the follow-up search never ran, and the model
+  refused.
+- **Refusal wording.** When the retrieved passages lack an answer, the agent sometimes says the
+  documents do not regulate the point (42 such sentences in its development run), though the
+  search may only have missed it. A prompt that says "not found in the retrieved passages"
+  instead cut them to 3 but labelled too many full answers partial, so it was not shipped.
+- **Over-hedging:** 22 development answers that should be full are labelled partial (the
+  one-pass pipeline: 34), and this count varies by several questions between runs.
+- **Calculation answers often need a repair:** 10 of the 20 in development, for a number the
+  model worked out itself (a monthly rate, 12 or 365, a rounding difference) that the checks do
+  not find in the tool result. All 20 pass after the repair.
+- **The gates were tuned on the questions they are measured on.** The agent's (0.503, on the
+  development set) would refuse about 1% of new in-scope questions by leave-one-out (1 of 101),
+  and it catches none of the out-of-scope questions that reach it: the router refuses 14 of the
+  19 and the model the other 5. The one-pass pipeline's (0.579, on v1) would refuse one in-scope
+  question of v2 (top-1 score 0.568).
 - **Two appendix chunks exceed bge-m3's 1,024 tokens** (Nhóm I.3 and II.2 of Phụ lục 01). Only
   their legend text falls outside the vector.
 

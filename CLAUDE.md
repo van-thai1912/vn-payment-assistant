@@ -39,6 +39,21 @@ Decided in Task 10:
 - The checks stay c3 in Task 10, so its comparison with Task 9 stays clean. Check rules c4 come
   in Task 11: the number check reads "một tháng 2 triệu đồng" as the month "tháng 2" (p2-05 and
   p2-06 needed a repair for it). c4 fixes that, and every report is rescored offline.
+- No agent fix ships: DEFAULT_AGENT_VERSION stays ag1 (Task 9's agent).
+  - ag2 (the three fixes; answers_20261217-180022.json) failed the rule on partial labels: 33
+    full answers labelled partial against ag1's 22, limit 23 (fix_decision_20261217-190602.json).
+    a4t is dropped because it raised them. The refusal wording ("the documents do not regulate"
+    when the passages lack the answer) stays an open point.
+  - ag3 = ag2 without a4t (the second run you approved; answers_20261217-190617.json) failed by
+    one: 24 partial, p2-52 among them (fix_decision_20261217-191627.json). Its rule, agreed
+    before the run: the conditions on the fixes it carries, the same thresholds, all or nothing.
+- The calculation metric checks the amount the question's wording asks for
+  (eval.agent_metrics.CALCULATION_METRIC "asked", since Task 10): Task 9's headline (the first
+  payment of a loan, the interest of a deposit) missed p2-10's right total interest. ag1 and
+  ag2 were rescored with it offline; classic stays 2 of 20 and ag1 20 of 20.
+- Demo starters, from Task 9's ag1 run by the rule you gave: p2-08, p2-12 (the first accented
+  installment question passing on the first pass with a right tool call), q23 (Phụ lục 02 from a
+  link), q30 (the first temporal question passing) and q49.
 
 Phase 1 (2026-12-11 to 2026-12-16): six legal documents with effective-date metadata,
 structure-aware chunking, hybrid retrieval (bge-m3 + BM25, optional reranker), cited answers
@@ -98,7 +113,7 @@ with rule-based checks, test sets v1 and v2, Recall@5, MRR and RAGAS, and a Chai
     original khoản 2 điểm b Điều 26 exempts those payments in words, so an answer for an earlier
     date that quotes it is right (p2-05, accepted in Task 9). The prompt stays as it ran
   - versions (generation.agent.AGENT_VERSIONS, `--agent-version`; DEFAULT_AGENT_VERSION ships).
-    ag1 is Task 9's agent. ag2 (Task 10) changes four switches:
+    ag1 is Task 9's agent and ships. ag2 (Task 10, not shipped) changes four switches:
     - links "fit": the card pair (Phụ lục 03 → 04, and a 04 row back to its 03 row) only when
       the question or the restored query is about a card (corrective.about_card: an accented
       "thẻ" not followed by "ma trận" or "căn cước", or the accent-free word "card"); the
@@ -111,6 +126,7 @@ with rule-based checks, test sets v1 and v2, Recall@5, MRR and RAGAS, and a Chai
       tends to derive: the monthly rate, the conventions' constants (12 tháng, 365 ngày), the
       month numbers, the last payment's rounding difference, and for check_limit the month and
       a one-sentence conclusion. r1's text is byte-for-byte Task 9's
+    ag3 (Task 10's second run, not shipped) is ag2 with a3t: links "fit", the slot kept, r2
 - Tools (tools/, contracts in docs/tools.md): calc_installment (equal_payment, declining_balance,
   flat_rate), calc_savings_interest, check_limit (rows in data/tools/check_limit.yaml) and
   get_article (tools.articles.ArticleStore: the chunker's own text). Pure functions, JSON in and
@@ -200,7 +216,8 @@ with rule-based checks, test sets v1 and v2, Recall@5, MRR and RAGAS, and a Chai
   7. `uv run python -m eval.kaggle install runs/vn-payment-retrieval/<run>` (copies the indexes,
      cache and report into place and checks that they load here)
 - Answer one question: `uv run python -m generation.answer "câu hỏi"` (`--pipeline
-  classic|agent`, default the agent; `--agent-version ag1|ag2`, default DEFAULT_AGENT_VERSION;
+  classic|agent`, default the agent; `--agent-version ag1|ag2|ag3`, default
+  DEFAULT_AGENT_VERSION;
   `--mode current|all`, `--json`, `--no-gate`, `--no-followup`, `--rerank`, `--answer-effort
   low|medium|high`, `--prompt a2|a3|a3t|a4t`, `--device`)
 - Run a tool: `uv run python -m tools <name> '<json>'` (`--list`). PowerShell 5.1 strips the
@@ -219,7 +236,7 @@ with rule-based checks, test sets v1 and v2, Recall@5, MRR and RAGAS, and a Chai
   and for the agent also the first check_limit, installment and Phụ lục 02/04 question; `--limit
   N`, `--full`, `--answer-effort`, `--concurrency 4`, `--max-cost 1.0`, `--prompt a2|a3|a3t|a4t`,
   `--no-followup`, `--testset` (several files), `--dev` (v1 + v2 + p2), `--agent-version
-  ag1|ag2`, `--ids p2-52,q45` (adds those questions to the dry run);
+  ag1|ag2|ag3`, `--ids p2-52,q45` (adds those questions to the dry run);
   eval/reports/answers_{ts}.json, with the agent's metrics: routes, tool calls, calculations,
   recall at each stage, corrective activity, refusal layers, cost and latency).
   `--rescore <report>` reruns the current checks on saved outputs with no API call and writes
@@ -239,8 +256,9 @@ with rule-based checks, test sets v1 and v2, Recall@5, MRR and RAGAS, and a Chai
     that run's retrieved contexts, and its calculation answers rechecked with r2's tool texts
     (eval/reports/fix_replay_{ts}.json);
   - `uv run python -m eval.fix_decision decide --classic <answers v1> <answers v2> <answers p2>
-    --previous <ag1's answers, dev> --agent <ag2's answers, dev>`: which fix to keep or revert,
-    by the rule in its docstring (eval/reports/fix_decision_{ts}.json)
+    --previous <ag1's answers, dev> --agent <ag2's or ag3's answers, dev>`: which fix to keep or
+    revert, by the rule in its docstring (ag2: each fix on its own; ag3: all or nothing; only the
+    conditions on the fixes a version carries; eval/reports/fix_decision_{ts}.json)
 - Test set v2 runs of Task 7 (classic; held out then: no dry run, each once):
   `uv run python -m eval.answer_eval --pipeline classic --testset eval/testset/questions_v2.jsonl
   --full --prompt a3 --max-cost 0.50 --estimate-from eval/reports/answers_<v1 full run of
