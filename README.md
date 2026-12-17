@@ -45,6 +45,9 @@ cost leave out the query call. On v2 that call took about 1.3 s (p50) and $0.000
 
 ## Example
 
+An answer of the one-pass pipeline in phase 1 (test set v1, report
+`eval/reports/answers_20261212-223529.json`):
+
 > **Một tháng mình được chuyển tiền và thanh toán qua ví điện tử tối đa bao nhiêu?**
 >
 > Theo Điều 26 Thông tư 40/2024/TT-NHNN (hợp nhất, áp dụng từ 05/11/2025), tổng giao dịch qua các
@@ -543,19 +546,15 @@ Held out: test set v2 was written and verified before any result on it existed; 
 - **Two appendix chunks exceed bge-m3's 1,024 tokens** (Nhóm I.3 and II.2 of Phụ lục 01). Only
   their legend text falls outside the vector.
 
-**Next:**
-- Bring the second hop into the context: put each type's confirmation method next to the Phụ lục
-  01 rows, or run a second retrieval for the type found.
-- Add questions near the gate threshold.
-- Write a new held-out set for whatever is tuned next: v2 has now been seen.
+**Next, in phase 2:**
+
+- the end-of-phase evaluation on the held-out test set v3;
+- a Qdrant or Milvus benchmark against FAISS;
+- NLI-based hallucination detection;
+- judge calibration against a stronger model (Claude Sonnet 5.5).
 
 **Later phases:**
 
-- a LangGraph agent with tools, such as calculations on limits and fees;
-- an MCP server for search and answers;
-- a Qdrant or Milvus benchmark against FAISS;
-- NLI-based hallucination detection;
-- judge calibration against a stronger model (Claude Sonnet 5.5);
 - QLoRA fine-tuning;
 - serving with vLLM.
 
