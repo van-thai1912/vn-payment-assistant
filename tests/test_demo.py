@@ -320,7 +320,7 @@ def test_the_agents_route_added_passages_and_tool_calls_show_as_steps():
          "reference": "khoản 7 Điều 11"},
         {"n": 11, "chunk_id": "x#pl01-nhom-ii-2", "source": "followup", "rank": 1},
     ]  # fmt: skip
-    followup = {"ran": True, "complete": False, "missing": "nhóm II.2",
+    followup = {"ran": True, "complete": False, "missing": "Chưa có nhóm II.2.",
                 "query": "chuyển tiền khách hàng tổ chức"}  # fmt: skip
     text = render_stage("correct", {"added": added, "chunks": chunks, "followup": followup})
     lines = text.split("\n")
@@ -328,8 +328,9 @@ def test_the_agents_route_added_passages_and_tool_calls_show_as_steps():
                         " loại B (nối từ bảng phân loại giao dịch (giao dịch loại B))")  # fmt: skip
     assert lines[1].endswith("(điều khoản được dẫn: khoản 7 Điều 11)")
     assert lines[2].endswith("(tìm thêm theo phần còn thiếu)")
-    assert lines[3] == ("Kiểm tra ngữ cảnh: còn thiếu nhóm II.2. Tìm thêm: *chuyển tiền khách"
-                        " hàng tổ chức*")  # fmt: skip
+    assert lines[3] == ""  # the verdict is a paragraph of its own, not part of item 11
+    assert lines[4] == ("Kiểm tra ngữ cảnh, phần còn thiếu: Chưa có nhóm II.2. Tìm thêm: *chuyển"
+                        " tiền khách hàng tổ chức*")  # fmt: skip
     complete = render_stage("correct", {"added": [], "followup": {"ran": True, "complete": True}})
     assert complete == "Kiểm tra ngữ cảnh: các đoạn đã đủ để trả lời."
     assert render_stage("correct", {"added": [], "followup": {"ran": False}}) == (

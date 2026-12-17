@@ -393,17 +393,21 @@ def _correct_text(data: dict[str, Any]) -> str:
             f" ({_why_added(block)})"
         )
     followup = data.get("followup") or {}
+    verdict = ""
     if followup.get("ran"):
         if followup.get("error"):
-            lines.append("Kiểm tra ngữ cảnh: lỗi khi gọi mô hình, bỏ qua bước tìm thêm.")
+            verdict = "Kiểm tra ngữ cảnh: lỗi khi gọi mô hình, bỏ qua bước tìm thêm."
         elif followup.get("complete"):
-            lines.append("Kiểm tra ngữ cảnh: các đoạn đã đủ để trả lời.")
+            verdict = "Kiểm tra ngữ cảnh: các đoạn đã đủ để trả lời."
         else:
-            lines.append(
-                f"Kiểm tra ngữ cảnh: còn thiếu {followup.get('missing') or 'một phần câu hỏi'}."
+            missing = (followup.get("missing") or "một phần câu hỏi").strip().rstrip(".")
+            verdict = (
+                f"Kiểm tra ngữ cảnh, phần còn thiếu: {missing}."
                 f" Tìm thêm: *{followup.get('query') or ''}*"
             )
-    return "\n".join(lines) if lines else "Không cần bổ sung đoạn nào."
+    # A blank line before the verdict, or Markdown reads it as part of the list's last item.
+    text = "\n\n".join(part for part in ("\n".join(lines), verdict) if part)
+    return text or "Không cần bổ sung đoạn nào."
 
 
 def _tools_text(data: dict[str, Any]) -> str:
