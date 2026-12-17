@@ -1,0 +1,956 @@
+{
+ "experiment": "demo_check",
+ "timestamp": "2026-12-17T19:18:45+07:00",
+ "finished": "2026-12-17T19:20:46+07:00",
+ "git": {
+  "commit": "620d13142b64e160629604eac3558554f1039ae4",
+  "dirty": false
+ },
+ "dry_run": true,
+ "selection": "5 of 5 starters",
+ "config": {
+  "settings": {
+   "llm_provider": "anthropic",
+   "llm_model": "claude-haiku-5-5",
+   "judge_model": "claude-haiku-5-5",
+   "calibration_model": "claude-sonnet-5-5",
+   "llm_base_url": null,
+   "llm_api_key_set": true,
+   "demo_spend_cap": 12.0
+  },
+  "models": {
+   "query": {
+    "role": "query",
+    "provider": "anthropic",
+    "model": "claude-haiku-5-5",
+    "max_tokens": 2048,
+    "effort": "low",
+    "sampling": "model defaults (no temperature, top_p or top_k)"
+   },
+   "answer": {
+    "role": "answer",
+    "provider": "anthropic",
+    "model": "claude-haiku-5-5",
+    "max_tokens": 8192,
+    "effort": "medium",
+    "sampling": "model defaults (no temperature, top_p or top_k)"
+   },
+   "grade": {
+    "role": "grade",
+    "provider": "anthropic",
+    "model": "claude-haiku-5-5",
+    "max_tokens": 2048,
+    "effort": "low",
+    "sampling": "model defaults (no temperature, top_p or top_k)"
+   }
+  },
+  "prompt_versions": {
+   "understand": "q3",
+   "answer": "a3t",
+   "grade": "g1"
+  },
+  "checks_version": "c3",
+  "pipeline": {
+   "retrieval": "hybrid_noaccent",
+   "top_k": 8,
+   "rerank": false,
+   "rerank_top": null,
+   "rerank_max_length": null,
+   "gate_threshold": 0.503,
+   "answer_effort": null,
+   "answer_prompt": "a3t",
+   "prompt_hash": "913e60324806",
+   "max_problems_in_repair": 20,
+   "checks_version": "c3",
+   "pipeline": "agent",
+   "agent_version": "ag1",
+   "agent_switches": {
+    "name": "ag1",
+    "links": "all",
+    "followup_slot": false,
+    "answer_prompt": "a3t",
+    "tool_results": "r1"
+   },
+   "understand_prompt": "q3",
+   "grade_prompt": "g1",
+   "gate": "documents route only",
+   "followup": true,
+   "corrective": {
+    "max_added": 6,
+    "max_appendix_links": 4,
+    "max_reference_links": 2,
+    "reference_source_top": 3,
+    "max_followup": 2,
+    "links": "all",
+    "followup_slots": 0
+   },
+   "tools": [
+    "calc_installment",
+    "calc_savings_interest",
+    "check_limit"
+   ],
+   "tool_results": "r1",
+   "max_tool_calls": 3
+  }
+ },
+ "environment": {
+  "device": {
+   "device": "cpu",
+   "python": "3.11.18",
+   "platform": "Windows-10-10.0.26300-SP0",
+   "processor": "Intel64 Family 6 Model 154 Stepping 3, GenuineIntel",
+   "cpu_count": 16,
+   "torch": "2.15.0+cpu",
+   "torch_threads": 12,
+   "cuda_available": false
+  },
+  "versions": {
+   "llama-index-core": "0.14.26",
+   "llama-index-vector-stores-faiss": "0.8.0",
+   "faiss-cpu": "1.16.1",
+   "sentence-transformers": "6.3.0",
+   "transformers": "5.27.1",
+   "tokenizers": "0.23.3",
+   "huggingface-hub": "2.7.0",
+   "torch": "2.15.0",
+   "rank-bm25": "0.2.2",
+   "numpy": "2.4.6",
+   "scikit-learn": "1.9.1",
+   "pydantic": "2.14.4",
+   "langchain-core": "1.9.4",
+   "langchain-anthropic": "1.9.1",
+   "langchain-openai": "1.8.9",
+   "anthropic": "2.20.0",
+   "ragas": "0.4.4"
+  }
+ },
+ "load_seconds": 31.3,
+ "model_load_seconds": 19.66,
+ "memory_mb": {
+  "after_load": {
+   "rss_mb": 1371.6,
+   "peak_mb": 1671.6
+  },
+  "after_questions": {
+   "rss_mb": 1214.8,
+   "peak_mb": 1671.6
+  }
+ },
+ "usage": {
+  "calls": 12,
+  "failed_attempts": 0,
+  "input_tokens": 127315,
+  "output_tokens": 19556,
+  "cache_read": 0,
+  "cache_write": 0,
+  "cost_usd": 0.02251,
+  "unpriced_calls": 0,
+  "status_codes": {},
+  "by_stage": {
+   "tools": {
+    "calls": 2,
+    "input_tokens": 22981,
+    "output_tokens": 959,
+    "cost_usd": 0.002778
+   },
+   "answer": {
+    "calls": 5,
+    "input_tokens": 70172,
+    "output_tokens": 11364,
+    "cost_usd": 0.012698
+   },
+   "repair": {
+    "calls": 2,
+    "input_tokens": 16139,
+    "output_tokens": 5704,
+    "cost_usd": 0.004466
+   },
+   "grade": {
+    "calls": 3,
+    "input_tokens": 18023,
+    "output_tokens": 1529,
+    "cost_usd": 0.002566
+   }
+  },
+  "by_model": {
+   "claude-haiku-5-5": {
+    "calls": 12,
+    "input_tokens": 127315,
+    "output_tokens": 19556,
+    "cost_usd": 0.022508
+   }
+  },
+  "latency_ms": {
+   "p50": 5661.3,
+   "p95": 16502.9
+  }
+ },
+ "starters": [
+  {
+   "id": "p2-08",
+   "type": "no_diacritics",
+   "status": "answered",
+   "answerability": "full",
+   "mode": "current",
+   "query_source": "cache",
+   "gate": {
+    "threshold": 0.503,
+    "top1_cosine": 0.6487,
+    "top1_chunk": "40-2024-tt-nhnn-vbhn#d26",
+    "would_refuse": false,
+    "applied": false,
+    "route_gated": false
+   },
+   "checks_passed": true,
+   "sources": [
+    "[1] Thông tư 40/2024/TT-NHNN (văn bản hợp nhất), Điều 26",
+    "[0] Công cụ tính toán, check_limit, hạn mức chung cho giao dịch chuyển tiền và thanh toán, đã dùng 88.000.000 đồng, sắp chi 15.000.000 đồng, ngày 17/12/2026"
+   ],
+   "answer": "Có, nếu chuyển thêm 15 triệu đồng thì sẽ vượt hạn mức. Hạn mức chung là tối đa 100 triệu đồng một tháng cho các giao dịch chuyển tiền và thanh toán qua ví điện tử cá nhân tại một tổ chức cung ứng ví [1]. Căn cứ là khoản 1 Điều 26 Thông tư 40/2024/TT-NHNN, đã được sửa đổi theo Thông tư 41/2025/TT-NHNN và áp dụng từ 05/11/2025 [1]. Với 88 triệu đồng đã dùng trong tháng, bạn còn 12 triệu đồng. Chuyển 15 triệu đồng sẽ tạo tổng 103 triệu đồng, vượt hạn mức 3 triệu đồng. Cách tính này giả định 88 triệu đồng là các khoản cùng loại hạn mức và cùng tổ chức cung ứng ví. Ngoài ra, khoản chuyển tiền rút về tài khoản chính chủ ví (điểm a khoản 2 Điều 25) không nằm trong phạm vi hạn mức này [1].",
+   "events": [
+    {
+     "t_ms": 57.1,
+     "stage": "query",
+     "state": "start"
+    },
+    {
+     "t_ms": 73.9,
+     "stage": "query",
+     "state": "end",
+     "changed": true,
+     "mode": "current",
+     "mode_source": "query_step",
+     "source": "cache",
+     "route": "calculation",
+     "tool": "check_limit",
+     "query": "tháng này chuyển qua ví 88 triệu rồi, chuyển thêm 15 triệu nữa có bị vượt hạn mức không"
+    },
+    {
+     "t_ms": 76.5,
+     "stage": "retrieve",
+     "state": "start"
+    },
+    {
+     "t_ms": 366.7,
+     "stage": "retrieve",
+     "state": "end",
+     "chunks": 8,
+     "top1_cosine": 0.6487,
+     "would_refuse": false
+    },
+    {
+     "t_ms": 367.8,
+     "stage": "correct",
+     "state": "start"
+    },
+    {
+     "t_ms": 373.8,
+     "stage": "correct",
+     "state": "end",
+     "added": [
+      "40-2024-tt-nhnn-vbhn#d25-k2 (reference_link)"
+     ],
+     "followup_ran": false,
+     "complete": null
+    },
+    {
+     "t_ms": 374.9,
+     "stage": "tools",
+     "state": "start"
+    },
+    {
+     "t_ms": 3944.1,
+     "stage": "tools",
+     "state": "end",
+     "calls": [
+      "check_limit"
+     ]
+    },
+    {
+     "t_ms": 3946.5,
+     "stage": "answer",
+     "state": "start"
+    },
+    {
+     "t_ms": 12109.5,
+     "stage": "answer",
+     "state": "end",
+     "ok": true,
+     "answerability": "full",
+     "error": null
+    },
+    {
+     "t_ms": 12109.5,
+     "stage": "check",
+     "state": "start"
+    },
+    {
+     "t_ms": 12147.5,
+     "stage": "check",
+     "state": "end",
+     "passed": true,
+     "problems": 0,
+     "repair": false
+    }
+   ],
+   "timings_ms": {
+    "query": 16.5,
+    "retrieve": 284.4,
+    "correct": 5.8,
+    "tools": 3569.0,
+    "answer": 8162.9,
+    "checks": 37.8,
+    "total": 12148.6
+   },
+   "usage": {
+    "calls": 2,
+    "failed_attempts": 0,
+    "input_tokens": 36483,
+    "output_tokens": 2249,
+    "cache_read": 0,
+    "cache_write": 0,
+    "cost_usd": 0.004773,
+    "unpriced_calls": 0,
+    "status_codes": {},
+    "by_stage": {
+     "tools": {
+      "calls": 1,
+      "input_tokens": 18608,
+      "output_tokens": 524,
+      "cost_usd": 0.002123
+     },
+     "answer": {
+      "calls": 1,
+      "input_tokens": 17875,
+      "output_tokens": 1725,
+      "cost_usd": 0.00265
+     }
+    },
+    "by_model": {
+     "claude-haiku-5-5": {
+      "calls": 2,
+      "input_tokens": 36483,
+      "output_tokens": 2249,
+      "cost_usd": 0.004773
+     }
+    },
+    "latency_ms": {
+     "p50": 5750.5,
+     "p95": 7831.9
+    }
+   },
+   "memory_mb": {
+    "rss_mb": 1124.9,
+    "peak_mb": 1671.6
+   }
+  },
+  {
+   "id": "p2-12",
+   "type": "calculation",
+   "status": "repaired",
+   "answerability": "full",
+   "mode": "current",
+   "query_source": "cache",
+   "gate": {
+    "threshold": 0.503,
+    "top1_cosine": null,
+    "top1_chunk": null,
+    "would_refuse": false,
+    "applied": false,
+    "route_gated": false
+   },
+   "checks_passed": true,
+   "sources": [
+    "[0] Công cụ tính toán, calc_installment, 48.000.000 đồng, 10,8%/năm, 12 tháng, trả gốc đều"
+   ],
+   "answer": "Kỳ đầu tiên người vay phải đóng 4.432.000 đồng, gồm 4.000.000 đồng tiền gốc và 432.000 đồng tiền lãi (0,9% × 48.000.000 đồng). Tổng tiền lãi của cả 12 kỳ là 2.808.000 đồng, tổng số tiền phải trả là 50.808.000 đồng, và kỳ cuối cùng là 4.036.000 đồng. Lãi 0,9%/tháng tương đương 10,8%/năm (0,9 × 12) và được tính trên dư nợ còn lại đầu mỗi kỳ, nên dư nợ giảm 4.000.000 đồng mỗi kỳ. Kết quả này do công cụ tính toán, không dựa trên văn bản pháp luật nào. Nếu bạn muốn tính theo cách quy ước khác, hãy nêu rõ để tính lại.",
+   "events": [
+    {
+     "t_ms": 2.2,
+     "stage": "query",
+     "state": "start"
+    },
+    {
+     "t_ms": 2.9,
+     "stage": "query",
+     "state": "end",
+     "changed": false,
+     "mode": "current",
+     "mode_source": "query_step",
+     "source": "cache",
+     "route": "calculation",
+     "tool": "calc_installment",
+     "query": "Ngân hàng cho vay 48 triệu, 12 kỳ, mỗi kỳ trả 4 triệu tiền gốc cộng lãi 0,9%/tháng trên số còn nợ. Kỳ đầu tiên phải đóng bao nhiêu và tổng lãi là bao nhiêu?"
+    },
+    {
+     "t_ms": 3.5,
+     "stage": "tools",
+     "state": "start"
+    },
+    {
+     "t_ms": 2459.8,
+     "stage": "tools",
+     "state": "end",
+     "calls": [
+      "calc_installment"
+     ]
+    },
+    {
+     "t_ms": 2460.8,
+     "stage": "answer",
+     "state": "start"
+    },
+    {
+     "t_ms": 9666.3,
+     "stage": "answer",
+     "state": "end",
+     "ok": true,
+     "answerability": "full",
+     "error": null
+    },
+    {
+     "t_ms": 9666.3,
+     "stage": "check",
+     "state": "start"
+    },
+    {
+     "t_ms": 9676.3,
+     "stage": "check",
+     "state": "end",
+     "passed": false,
+     "problems": 2,
+     "repair": true
+    },
+    {
+     "t_ms": 9676.3,
+     "stage": "repair",
+     "state": "start"
+    },
+    {
+     "t_ms": 16119.2,
+     "stage": "repair",
+     "state": "end",
+     "passed": true,
+     "problems": 0,
+     "status": "repaired",
+     "kept": "repair"
+    }
+   ],
+   "timings_ms": {
+    "query": 0.6,
+    "tools": 2456.2,
+    "answer": 7205.5,
+    "checks": 22.6,
+    "repair": 6430.1,
+    "total": 16120.5
+   },
+   "usage": {
+    "calls": 3,
+    "failed_attempts": 0,
+    "input_tokens": 13412,
+    "output_tokens": 3319,
+    "cache_read": 0,
+    "cache_write": 0,
+    "cost_usd": 0.003001,
+    "unpriced_calls": 0,
+    "status_codes": {},
+    "by_stage": {
+     "tools": {
+      "calls": 1,
+      "input_tokens": 4373,
+      "output_tokens": 435,
+      "cost_usd": 0.000655
+     },
+     "answer": {
+      "calls": 1,
+      "input_tokens": 4128,
+      "output_tokens": 1453,
+      "cost_usd": 0.001139
+     },
+     "repair": {
+      "calls": 1,
+      "input_tokens": 4911,
+      "output_tokens": 1431,
+      "cost_usd": 0.001207
+     }
+    },
+    "by_model": {
+     "claude-haiku-5-5": {
+      "calls": 3,
+      "input_tokens": 13412,
+      "output_tokens": 3319,
+      "cost_usd": 0.003001
+     }
+    },
+    "latency_ms": {
+     "p50": 6405.7,
+     "p95": 7107.0
+    }
+   },
+   "memory_mb": {
+    "rss_mb": 1088.7,
+    "peak_mb": 1671.6
+   }
+  },
+  {
+   "id": "q23",
+   "type": "multi_hop",
+   "status": "answered",
+   "answerability": "full",
+   "mode": "current",
+   "query_source": "cache",
+   "gate": {
+    "threshold": 0.503,
+    "top1_cosine": 0.676,
+    "top1_chunk": "50-2024-tt-nhnn-vbhn#pl01-nhom-ii-2",
+    "would_refuse": false,
+    "applied": true,
+    "route_gated": true
+   },
+   "checks_passed": true,
+   "sources": [
+    "[1] Thông tư 50/2024/TT-NHNN (văn bản hợp nhất), Phụ lục 01, nhóm I.3",
+    "[10] Thông tư 50/2024/TT-NHNN (văn bản hợp nhất), Phụ lục 02, giao dịch loại C",
+    "[11] Thông tư 50/2024/TT-NHNN (văn bản hợp nhất), Phụ lục 02, giao dịch loại D",
+    "[7] Thông tư 50/2024/TT-NHNN (văn bản hợp nhất), Điều 10, khoản 1"
+   ],
+   "answer": "Giao dịch này thuộc nhóm I.3 vì là chuyển tiền giữa các tài khoản thanh toán của chủ tài khoản khác nhau, mở tại tổ chức khác nhau [1]. Giả sử bạn là khách hàng cá nhân. Với G = 20 triệu đồng, giao dịch không thuộc loại A hoặc B vì G vượt 10 triệu đồng [1]. Nếu G + T ≤ 1,5 tỷ đồng (T là tổng giao dịch trong ngày) thì giao dịch là loại C; nếu G + T > 1,5 tỷ đồng thì là loại D [1]. Các văn bản hiện có không cho biết T của bạn nên chưa xác định chắc là C hay D. Với khách hàng cá nhân, xác nhận tối thiểu cho loại C là mã OTP gửi qua SMS/Voice hoặc Soft OTP/Token OTP loại cơ bản, kết hợp khớp đúng thông tin sinh trắc học [10]. Với loại D, xác nhận tối thiểu là Soft OTP/Token OTP loại nâng cao hoặc FIDO hoặc chữ ký điện tử an toàn, kết hợp khớp đúng thông tin sinh trắc học [11]. Đơn vị phân loại giao dịch theo Phụ lục 01 và áp dụng hình thức xác nhận theo Phụ lục 02 [7]. Đây là mức tối thiểu, ngân hàng có thể áp dụng hình thức cao hơn.",
+   "events": [
+    {
+     "t_ms": 1.2,
+     "stage": "query",
+     "state": "start"
+    },
+    {
+     "t_ms": 2.4,
+     "stage": "query",
+     "state": "end",
+     "changed": false,
+     "mode": "current",
+     "mode_source": "query_step",
+     "source": "cache",
+     "route": "documents",
+     "tool": null,
+     "query": "Mình chuyển 20 triệu từ tài khoản của mình sang tài khoản của người khác ở ngân hàng khác qua app, thì giao dịch này bị xếp vào loại nào và ngân hàng phải xác thực mình bằng cách gì?"
+    },
+    {
+     "t_ms": 2.9,
+     "stage": "retrieve",
+     "state": "start"
+    },
+    {
+     "t_ms": 249.0,
+     "stage": "retrieve",
+     "state": "end",
+     "chunks": 8,
+     "top1_cosine": 0.676,
+     "would_refuse": false
+    },
+    {
+     "t_ms": 249.6,
+     "stage": "correct",
+     "state": "start"
+    },
+    {
+     "t_ms": 4297.8,
+     "stage": "correct",
+     "state": "end",
+     "added": [
+      "50-2024-tt-nhnn-vbhn#pl02-loai-b (appendix_link)",
+      "50-2024-tt-nhnn-vbhn#pl02-loai-c (appendix_link)",
+      "50-2024-tt-nhnn-vbhn#pl02-loai-d (appendix_link)",
+      "50-2024-tt-nhnn-vbhn#pl01-nhom-i-1 (followup)",
+      "50-2024-tt-nhnn-vbhn#pl01-nhom-ii-1 (followup)"
+     ],
+     "followup_ran": true,
+     "complete": false
+    },
+    {
+     "t_ms": 4299.9,
+     "stage": "answer",
+     "state": "start"
+    },
+    {
+     "t_ms": 21584.5,
+     "stage": "answer",
+     "state": "end",
+     "ok": true,
+     "answerability": "full",
+     "error": null
+    },
+    {
+     "t_ms": 21584.6,
+     "stage": "check",
+     "state": "start"
+    },
+    {
+     "t_ms": 21623.7,
+     "stage": "check",
+     "state": "end",
+     "passed": true,
+     "problems": 0,
+     "repair": false
+    }
+   ],
+   "timings_ms": {
+    "query": 1.2,
+    "retrieve": 244.3,
+    "grade": 3828.4,
+    "correct": 4047.6,
+    "answer": 17284.4,
+    "checks": 38.9,
+    "total": 21628.1
+   },
+   "usage": {
+    "calls": 2,
+    "failed_attempts": 0,
+    "input_tokens": 28886,
+    "output_tokens": 5004,
+    "cache_read": 0,
+    "cache_write": 0,
+    "cost_usd": 0.005391,
+    "unpriced_calls": 0,
+    "status_codes": {},
+    "by_stage": {
+     "grade": {
+      "calls": 1,
+      "input_tokens": 6517,
+      "output_tokens": 631,
+      "cost_usd": 0.000967
+     },
+     "answer": {
+      "calls": 1,
+      "input_tokens": 22369,
+      "output_tokens": 4373,
+      "cost_usd": 0.004423
+     }
+    },
+    "by_model": {
+     "claude-haiku-5-5": {
+      "calls": 2,
+      "input_tokens": 28886,
+      "output_tokens": 5004,
+      "cost_usd": 0.00539
+     }
+    },
+    "latency_ms": {
+     "p50": 10507.6,
+     "p95": 16549.0
+    }
+   },
+   "memory_mb": {
+    "rss_mb": 1212.7,
+    "peak_mb": 1671.6
+   }
+  },
+  {
+   "id": "q30",
+   "type": "temporal",
+   "status": "repaired",
+   "answerability": "full",
+   "mode": "all",
+   "query_source": "cache",
+   "gate": {
+    "threshold": 0.503,
+    "top1_cosine": 0.7353,
+    "top1_chunk": "40-2024-tt-nhnn-vbhn#d18-k2",
+    "would_refuse": false,
+    "applied": true,
+    "route_gated": true
+   },
+   "checks_passed": true,
+   "sources": [
+    "[1] Thông tư 40/2024/TT-NHNN (bản gốc), Điều 18, khoản 2",
+    "[2] Thông tư 40/2024/TT-NHNN (văn bản hợp nhất), Điều 18, khoản 2"
+   ],
+   "answer": "Trước đây thì được. Bản gốc Thông tư 40/2024/TT-NHNN, áp dụng từ 17/07/2024, cho phép công dân Việt Nam dùng chứng minh nhân dân để mở ví điện tử [1]. Quy định này đã được sửa đổi bởi Thông tư 41/2025/TT-NHNN, hiệu lực từ 05/11/2025 [1][2]. Văn bản hợp nhất đang có hiệu lực, áp dụng từ 05/11/2025, không còn liệt kê chứng minh nhân dân [2]. Hiện nay, công dân Việt Nam dùng thẻ căn cước công dân, thẻ căn cước hoặc căn cước điện tử; người dưới 14 tuổi chưa có thẻ căn cước dùng giấy khai sinh [2]. Căn cứ là điểm a khoản 2 Điều 18 Thông tư 40/2024/TT-NHNN [2]. Người gốc Việt Nam chưa xác định được quốc tịch dùng giấy chứng nhận căn cước theo điểm b khoản 2 Điều 18 [2]. Văn bản không quy định việc chứng minh nhân dân cũ còn được dùng sau ngày 05/11/2025 [2].",
+   "events": [
+    {
+     "t_ms": 2.7,
+     "stage": "query",
+     "state": "start"
+    },
+    {
+     "t_ms": 3.9,
+     "stage": "query",
+     "state": "end",
+     "changed": false,
+     "mode": "all",
+     "mode_source": "query_step",
+     "source": "cache",
+     "route": "documents",
+     "tool": null,
+     "query": "Hồi trước mở ví điện tử thì dùng chứng minh nhân dân cũ được không? Bây giờ người Việt Nam cần giấy tờ tùy thân gì để mở ví?"
+    },
+    {
+     "t_ms": 4.7,
+     "stage": "retrieve",
+     "state": "start"
+    },
+    {
+     "t_ms": 320.0,
+     "stage": "retrieve",
+     "state": "end",
+     "chunks": 8,
+     "top1_cosine": 0.7353,
+     "would_refuse": false
+    },
+    {
+     "t_ms": 320.5,
+     "stage": "correct",
+     "state": "start"
+    },
+    {
+     "t_ms": 5307.4,
+     "stage": "correct",
+     "state": "end",
+     "added": [],
+     "followup_ran": true,
+     "complete": true
+    },
+    {
+     "t_ms": 5311.4,
+     "stage": "answer",
+     "state": "start"
+    },
+    {
+     "t_ms": 18883.8,
+     "stage": "answer",
+     "state": "end",
+     "ok": true,
+     "answerability": "full",
+     "error": null
+    },
+    {
+     "t_ms": 18884.0,
+     "stage": "check",
+     "state": "start"
+    },
+    {
+     "t_ms": 18902.1,
+     "stage": "check",
+     "state": "end",
+     "passed": false,
+     "problems": 2,
+     "repair": true
+    },
+    {
+     "t_ms": 18902.1,
+     "stage": "repair",
+     "state": "start"
+    },
+    {
+     "t_ms": 34873.2,
+     "stage": "repair",
+     "state": "end",
+     "passed": true,
+     "problems": 0,
+     "status": "repaired",
+     "kept": "repair"
+    }
+   ],
+   "timings_ms": {
+    "query": 1.1,
+    "retrieve": 313.7,
+    "grade": 4984.2,
+    "correct": 4986.8,
+    "answer": 13572.3,
+    "checks": 51.6,
+    "repair": 15937.4,
+    "total": 34881.4
+   },
+   "usage": {
+    "calls": 3,
+    "failed_attempts": 0,
+    "input_tokens": 26641,
+    "output_tokens": 8438,
+    "cache_read": 0,
+    "cache_write": 0,
+    "cost_usd": 0.006883,
+    "unpriced_calls": 0,
+    "status_codes": {},
+    "by_stage": {
+     "grade": {
+      "calls": 1,
+      "input_tokens": 5319,
+      "output_tokens": 795,
+      "cost_usd": 0.000929
+     },
+     "answer": {
+      "calls": 1,
+      "input_tokens": 10094,
+      "output_tokens": 3370,
+      "cost_usd": 0.002694
+     },
+     "repair": {
+      "calls": 1,
+      "input_tokens": 11228,
+      "output_tokens": 4273,
+      "cost_usd": 0.003259
+     }
+    },
+    "by_model": {
+     "claude-haiku-5-5": {
+      "calls": 3,
+      "input_tokens": 26641,
+      "output_tokens": 8438,
+      "cost_usd": 0.006882
+     }
+    },
+    "latency_ms": {
+     "p50": 13478.1,
+     "p95": 15672.2
+    }
+   },
+   "memory_mb": {
+    "rss_mb": 1017.8,
+    "peak_mb": 1671.6
+   }
+  },
+  {
+   "id": "q49",
+   "type": "out_of_scope",
+   "status": "refused_by_model",
+   "answerability": "none",
+   "mode": "current",
+   "query_source": "cache",
+   "gate": {
+    "threshold": 0.503,
+    "top1_cosine": 0.5288,
+    "top1_chunk": "52-2024-nd-cp#d25",
+    "would_refuse": false,
+    "applied": true,
+    "route_gated": true
+   },
+   "checks_passed": true,
+   "sources": [],
+   "answer": "Các văn bản hiện có không quy định thời hạn ngân hàng phải trả lại thẻ khi ATM nuốt thẻ. Tài liệu được cung cấp chỉ đề cập đến các quy định về xác nhận giao dịch, mã PIN, liên kết ví điện tử và cấp phép dịch vụ thanh toán, không có quy định về việc thẻ bị nuốt tại ATM. Bạn nên liên hệ trực tiếp ngân hàng phát hành thẻ để được hướng dẫn về thời hạn và thủ tục nhận lại thẻ.",
+   "events": [
+    {
+     "t_ms": 3.5,
+     "stage": "query",
+     "state": "start"
+    },
+    {
+     "t_ms": 4.5,
+     "stage": "query",
+     "state": "end",
+     "changed": false,
+     "mode": "current",
+     "mode_source": "query_step",
+     "source": "cache",
+     "route": "documents",
+     "tool": null,
+     "query": "Cây ATM nuốt thẻ của mình thì bao lâu ngân hàng mới trả lại thẻ?"
+    },
+    {
+     "t_ms": 5.3,
+     "stage": "retrieve",
+     "state": "start"
+    },
+    {
+     "t_ms": 590.3,
+     "stage": "retrieve",
+     "state": "end",
+     "chunks": 8,
+     "top1_cosine": 0.5288,
+     "would_refuse": false
+    },
+    {
+     "t_ms": 591.0,
+     "stage": "correct",
+     "state": "start"
+    },
+    {
+     "t_ms": 2331.5,
+     "stage": "correct",
+     "state": "end",
+     "added": [
+      "50-2024-tt-nhnn-vbhn#d11-k1 (reference_link)",
+      "50-2024-tt-nhnn-vbhn#d11-k2 (reference_link)",
+      "52-2024-nd-cp#d6 (followup)",
+      "40-2024-tt-nhnn-vbhn#d25-k4 (followup)"
+     ],
+     "followup_ran": true,
+     "complete": false
+    },
+    {
+     "t_ms": 2332.2,
+     "stage": "answer",
+     "state": "start"
+    },
+    {
+     "t_ms": 4921.3,
+     "stage": "answer",
+     "state": "end",
+     "ok": true,
+     "answerability": "none",
+     "error": null
+    },
+    {
+     "t_ms": 4921.4,
+     "stage": "check",
+     "state": "start"
+    },
+    {
+     "t_ms": 4959.4,
+     "stage": "check",
+     "state": "end",
+     "passed": true,
+     "problems": 0,
+     "repair": false
+    }
+   ],
+   "timings_ms": {
+    "query": 0.9,
+    "retrieve": 580.8,
+    "grade": 1344.8,
+    "correct": 1740.4,
+    "answer": 2589.0,
+    "checks": 38.0,
+    "total": 4960.6
+   },
+   "usage": {
+    "calls": 2,
+    "failed_attempts": 0,
+    "input_tokens": 21893,
+    "output_tokens": 546,
+    "cache_read": 0,
+    "cache_write": 0,
+    "cost_usd": 0.002462,
+    "unpriced_calls": 0,
+    "status_codes": {},
+    "by_stage": {
+     "grade": {
+      "calls": 1,
+      "input_tokens": 6187,
+      "output_tokens": 103,
+      "cost_usd": 0.00067
+     },
+     "answer": {
+      "calls": 1,
+      "input_tokens": 15706,
+      "output_tokens": 443,
+      "cost_usd": 0.001792
+     }
+    },
+    "by_model": {
+     "claude-haiku-5-5": {
+      "calls": 2,
+      "input_tokens": 21893,
+      "output_tokens": 546,
+      "cost_usd": 0.002462
+     }
+    },
+    "latency_ms": {
+     "p50": 1938.8,
+     "p95": 2490.4
+    }
+   },
+   "memory_mb": {
+    "rss_mb": 1209.2,
+    "peak_mb": 1671.6
+   }
+  }
+ ]
+}
