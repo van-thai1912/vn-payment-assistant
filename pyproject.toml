@@ -13,6 +13,7 @@ dependencies = [
     "langgraph>=1.3.3",
     "llama-index-core>=0.14.26",
     "llama-index-vector-stores-faiss>=0.8.0",
+    "mcp>=1.30.0",
     "psutil>=7.2.2",
     "pydantic-settings>=2.16.4",
     "pymupdf>=2.2",
