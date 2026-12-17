@@ -13,14 +13,20 @@
   a3t (Task 9, the agent) = a3 plus three rules before the data rule: call a tool for every
   calculation (arguments and installment method from the wording), answer from the tool results
   (name the method or convention, state an assumed method, no [n] for tool numbers), and never
-  say whether a listed payment of khoản 3 Điều 26 also counts against the general limit.
+  say whether a listed payment of khoản 3 Điều 26 also counts against the general limit;
+  a4t (Task 10, agent version ag2) = a3t with rules 1, 2 and 3 reworded: what the passages do not
+  answer is "not found in the passages given", naming what is missing, and the documents or the
+  law are never said not to regulate something unless a passage says so (cited with [n]).
 - The repair prompt: the same context, the previous output and the problems the checks found.
 - The grade prompt g1 (the agent's follow-up): is every part of the question answered by the
   context? If not, what is missing and one search query for it.
 - Context: each chunk is "[n] <breadcrumb>", a status line built by code from the chunk and
   document metadata (status, repeal, pending or consolidated amendments, the date it applies from,
   "not yet in force" when that date is after today), then the chunk body with its note lines.
-  Tool results follow in <ket_qua_cong_cu>, one numbered call each, rendered by code.
+  Tool results follow in <ket_qua_cong_cu>, one numbered call each, rendered by code (versions
+  TOOL_RESULT_VERSIONS: r1, Task 9; r2, Task 10, adds the values the model tended to work out
+  itself: the monthly rate, the conventions' constants 12 and 365, the last month's difference,
+  the month range, the month checked and a one-sentence limit conclusion).
 
 The question and the context sit inside tags, and the prompts say they are data, never
 instructions. Each prompt has a version; reports also carry a hash of the prompt texts.
@@ -34,6 +40,7 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -41,7 +48,8 @@ from langchain_core.messages import HumanMessage, SystemMessage
 QUERY_PROMPT_VERSION = "q1"
 UNDERSTAND_PROMPT_VERSION = "q3"  # the agent's understand step (Task 9; q2 was its first draft)
 GRADE_PROMPT_VERSION = "g1"  # the agent's graded follow-up (Task 9)
-AGENT_ANSWER_PROMPT_VERSION = "a3t"  # a3 plus the tool rules (Task 9)
+AGENT_ANSWER_PROMPT_VERSION = "a3t"  # a3 plus the tool rules (Task 9; agent version ag1)
+AGENT_ANSWER_PROMPT_V2 = "a4t"  # a3t with the refusal wording of Task 10 (agent version ag2)
 # The default answer prompt (pipeline, demo, evaluations). a3 replaced a2 in Task 7 under a rule
 # fixed before the runs: on the full v1 run it labelled 11 of the 38 non-partial in-scope
 # answers partial against a2's 18 (9 flips to full, 2 to partial), with partial and out-of-scope
@@ -200,8 +208,49 @@ def _a3t(a3: str) -> str:
     return with_rule_after(out, 11, LISTED_PAYMENTS_RULE)
 
 
+# a4t (Task 10): rules 1, 2 and 3 of a3 reworded so that a missing answer is "not found in the
+# passages given" and names what is missing; the documents are never said not to regulate
+# something unless a passage says so. The other rules are a3t's, word for word.
+A4_RULES = {
+    1: (
+        "Chỉ dùng thông tin trong <tai_lieu>; không dùng kiến thức bên ngoài và không suy đoán."
+        " Nếu các đoạn không trả lời được phần nào của câu hỏi, chỉ nói ngắn gọn là không tìm"
+        " thấy nội dung đó trong các đoạn trích được cung cấp và nêu cụ thể còn thiếu thông tin"
+        " gì, không bịa câu trả lời, không dẫn các quy định không trực tiếp trả lời câu hỏi, và"
+        ' đặt answerability = "none".'
+    ),
+    2: (
+        "Nếu các đoạn trả lời được một phần câu hỏi (kể cả khi văn bản chỉ cho biết nội dung đó"
+        " do ai hoặc văn bản nào quy định), trả lời phần đó, nói rõ phần nào chưa tìm thấy trong"
+        ' các đoạn trích và còn thiếu thông tin gì, và đặt answerability = "partial". Trả lời đủ'
+        ' mọi ý của câu hỏi thì answerability = "full".'
+    ),
+    3: (
+        "Không nói các văn bản, pháp luật hay quy định không quy định, không đề cập hoặc không"
+        " nêu một nội dung nào, trừ khi một đoạn trích nói như vậy; khi đó dẫn đoạn đó bằng [n]."
+        " Nội dung không có trong các đoạn trích thì nói là chưa tìm thấy trong các đoạn trích"
+        " được cung cấp. Chỉ nói phần chưa tìm thấy khi đó là một phần của chính câu hỏi; không"
+        ' thêm câu về những nội dung người dùng không hỏi. answerability = "partial" chỉ khi một'
+        " phần của chính câu hỏi chưa được trả lời; đã trả lời đủ các ý được hỏi thì"
+        ' answerability = "full".'
+    ),
+}
+
+
+def with_rules_replaced(system: str, rules: dict[int, str]) -> str:
+    """The prompt with the text of the numbered rules replaced (each rule is one line)."""
+    out = []
+    for line in system.split("\n"):
+        m = re.match(r"^(\d+)\. ", line)
+        if m and int(m.group(1)) in rules:
+            line = f"{m.group(1)}. {rules[int(m.group(1))]}"
+        out.append(line)
+    return "\n".join(out)
+
+
 ANSWER_SYSTEMS = {"a2": ANSWER_SYSTEM_A2, "a3": with_rule_after(ANSWER_SYSTEM_A2, 2, A3_RULE)}
 ANSWER_SYSTEMS[AGENT_ANSWER_PROMPT_VERSION] = _a3t(ANSWER_SYSTEMS["a3"])
+ANSWER_SYSTEMS[AGENT_ANSWER_PROMPT_V2] = _a3t(with_rules_replaced(ANSWER_SYSTEMS["a3"], A4_RULES))
 ANSWER_SYSTEM = ANSWER_SYSTEMS[ANSWER_PROMPT_VERSION]
 ANSWER_PROMPT_VERSIONS = tuple(ANSWER_SYSTEMS)
 
@@ -549,11 +598,66 @@ def _level_months(result: dict[str, Any]) -> list[str]:
     ]
 
 
-def render_tool_result(name: str, args: dict[str, Any], result: dict[str, Any]) -> list[str]:
+TOOL_RESULT_VERSIONS = ("r1", "r2")
+
+
+def vn_decimal(value: Decimal, places: int = 3) -> tuple[str, bool]:
+    """A number rounded half-up to `places` decimals, trailing zeros dropped, with a decimal comma,
+    and whether the rounding changed it: 20/12 -> ('1,667', True), 9.6/12 -> ('0,8', False)."""
+    rounded = value.quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_UP)
+    text = format(rounded.normalize(), "f").replace(".", ",")
+    return text, rounded != value
+
+
+def monthly_rate(annual: Any) -> str:
+    """'20% / 12 ≈ 1,667%/tháng', '9,6% / 12 = 0,8%/tháng' (a rate as the tools return it)."""
+    rate = Decimal(str(annual))
+    monthly, rounded = vn_decimal(rate / 12)
+    shown = format(rate.normalize(), "f").replace(".", ",")
+    return f"{shown}% / 12 {'≈' if rounded else '='} {monthly}%/tháng"
+
+
+def _r2_payment_lines(result: dict[str, Any]) -> list[str]:
+    """r2: how the last payment differs from the level ones, or by how much the payment falls
+    each month (declining balance), and the month range."""
+    schedule = result.get("schedule") or []
+    n = len(schedule)
+    out: list[str] = []
+    if n >= 2:
+        payments = [row["payment"] for row in schedule]
+        if result.get("method") != "declining_balance":  # level payments; the last may differ
+            diff = payments[-1] - payments[0]
+            if diff and len(set(payments[:-1])) == 1:
+                word = "nhiều hơn" if diff > 0 else "ít hơn"
+                out.append(
+                    f"- Kỳ cuối (tháng {n}) trả {word} các kỳ trước {vn_amount(abs(diff))}"
+                    " (do làm tròn)"
+                )
+        else:
+            steps = sorted({payments[i] - payments[i + 1] for i in range(n - 1)})
+            if len(steps) == 1:
+                out.append(f"- Mỗi tháng trả ít hơn tháng trước {vn_amount(steps[0])}")
+            else:
+                out.append(
+                    f"- Mỗi tháng trả ít hơn tháng trước từ {vn_amount(steps[0])} đến"
+                    f" {vn_amount(steps[-1])}"
+                )
+    months = f"từ tháng 1 đến tháng {n}" if n > 1 else "tháng 1"
+    out.append(f"- Số kỳ: {n} tháng ({months})")
+    return out
+
+
+def render_tool_result(
+    name: str, args: dict[str, Any], result: dict[str, Any], version: str = "r1"
+) -> list[str]:
     """One tool call as lines of Vietnamese text: what the answer model reads, what the number
-    check accepts as a source (checks c3) and what RAGAS sees as context."""
+    check accepts as a source (checks c3) and what RAGAS sees as context. r2 (agent version ag2)
+    adds lines with values computed from the result; r1's lines are unchanged in both."""
     from tools.calc import METHOD_LABELS
 
+    if version not in TOOL_RESULT_VERSIONS:
+        raise ValueError(f"unknown tool-result version {version!r}; known: {TOOL_RESULT_VERSIONS}")
+    r2 = version == "r2"
     lines = [f"Công cụ {name}, tham số {json.dumps(args, ensure_ascii=False)}:"]
     if not result.get("ok"):
         lines.append(f"- Lỗi ({result.get('error')}): {result.get('message')}")
@@ -564,9 +668,21 @@ def render_tool_result(name: str, args: dict[str, Any], result: dict[str, Any]) 
             " suất tháng = lãi suất năm / 12 (months/12)",
             f"- Số tiền vay {vn_amount(result['principal'])}, lãi suất"
             f" {vn_rate(result['annual_rate_percent'])}, {result['months']} tháng",
+        ]
+        if r2:
+            monthly = monthly_rate(result["annual_rate_percent"])
+            lines.append(
+                f"- Lãi suất tháng = lãi suất năm / 12 = {monthly} (một năm 12 tháng; không tính"
+                " lãi theo số ngày / 365 ngày)"
+            )
+        lines += [
             f"- Kỳ đầu trả {vn_amount(result['first_payment'])}; kỳ cuối trả"
             f" {vn_amount(result['last_payment'])}",
             *_level_months(result),
+        ]
+        if r2:
+            lines += _r2_payment_lines(result)
+        lines += [
             f"- Tổng tiền lãi {vn_amount(result['total_interest'])}; tổng phải trả"
             f" {vn_amount(result['total_payment'])}",
             "- Lịch trả:",
@@ -586,6 +702,23 @@ def render_tool_result(name: str, args: dict[str, Any], result: dict[str, Any]) 
             f"- Tiền lãi {vn_amount(result['interest'])}; nhận khi đáo hạn"
             f" {vn_amount(result['total_at_maturity'])}",
         ]
+        if r2:
+            rate = format(Decimal(str(result["annual_rate_percent"])).normalize(), "f")
+            product = f"{vn_amount(result['deposit'])} × {rate.replace('.', ',')}%"
+            monthly = monthly_rate(result["annual_rate_percent"])
+            if "months" in result:
+                lines += [
+                    f"- Tiền lãi = {product} × {result['months']}/12 năm ="
+                    f" {vn_amount(result['interest'])} (một năm 12 tháng)",
+                    f"- Lãi suất tháng = {monthly}",
+                    "- Không tính theo ngày (số ngày / 365 ngày)",
+                ]
+            else:
+                lines += [
+                    f"- Tiền lãi = {product} × {result['days']}/365 năm ="
+                    f" {vn_amount(result['interest'])} (một năm 365 ngày)",
+                    f"- Không tính theo tháng (số tháng / 12 tháng; lãi suất tháng = {monthly})",
+                ]
     elif name == "check_limit":
         basis = result["legal_basis"]
         source = f"{basis['provision']} Thông tư 40/2024/TT-NHNN"
@@ -597,21 +730,33 @@ def render_tool_result(name: str, args: dict[str, Any], result: dict[str, Any]) 
             period += f" đến {vn_date(basis['effective_to'])}"
         used = args.get("used_this_month")
         planned = args.get("planned_amount")
+        both = isinstance(used, int) and isinstance(planned, int)
         lines += [
             f"- Loại hạn mức: {LIMIT_KIND_LABELS.get(result['limit_kind'], result['limit_kind'])}",
             f"- Ngày xét: {vn_date(result['as_of'])}",
-            f"- Hạn mức tối đa {vn_amount(result['limit'])} một tháng",
         ]
-        if isinstance(used, int) and isinstance(planned, int):
+        if r2:
+            day = date.fromisoformat(str(result["as_of"])[:10])
+            lines.append(f"- Tháng xét: tháng {day.month}/{day.year}")
+        lines.append(f"- Hạn mức tối đa {vn_amount(result['limit'])} một tháng")
+        if both:
             lines.append(
                 f"- Đã dùng {vn_amount(used)}; sắp chi {vn_amount(planned)}; tổng"
                 f" {vn_amount(used + planned)}"
             )
         lines.append(f"- Còn lại {vn_amount(result['remaining'])}")
-        if isinstance(used, int) and isinstance(planned, int) and not result["fits"]:
+        if both and not result["fits"]:
             lines.append(f"- Vượt quá hạn mức {vn_amount(used + planned - result['limit'])}")
+        lines.append("- Kết luận: " + ("không vượt hạn mức" if result["fits"] else "vượt hạn mức"))
+        if r2 and both:
+            total, limit = used + planned, result["limit"]
+            sentence = f"tổng {vn_amount(total)} " + (
+                f"không vượt hạn mức {vn_amount(limit)} mỗi tháng"
+                if result["fits"]
+                else f"vượt hạn mức {vn_amount(limit)} mỗi tháng, vượt {vn_amount(total - limit)}"
+            )
+            lines.append(f"- Kết luận đầy đủ: {sentence}")
         lines += [
-            "- Kết luận: " + ("không vượt hạn mức" if result["fits"] else "vượt hạn mức"),
             f'- Căn cứ: {source}, {period}; lời văn: "{basis["quoted"]}"',
             f"- Phạm vi: {result['scope']}",
         ]
@@ -620,10 +765,14 @@ def render_tool_result(name: str, args: dict[str, Any], result: dict[str, Any]) 
     return lines
 
 
-def render_tool_results(calls: Sequence[dict[str, Any]]) -> str:
-    """All tool calls of a question, numbered, for <ket_qua_cong_cu>."""
+def render_tool_results(calls: Sequence[dict[str, Any]], version: str = "r1") -> str:
+    """All tool calls of a question, numbered, for <ket_qua_cong_cu>. A call that carries its
+    rendered text (the agent stores it, in its own version) is shown as stored, so the model and
+    the checks read the same text."""
     blocks = []
     for i, call in enumerate(calls, start=1):
-        lines = render_tool_result(call["name"], call.get("args") or {}, call["result"])
-        blocks.append(f"{i}. " + "\n".join(lines))
+        text = call.get("rendered") or "\n".join(
+            render_tool_result(call["name"], call.get("args") or {}, call["result"], version)
+        )
+        blocks.append(f"{i}. {text}")
     return "\n\n".join(blocks)

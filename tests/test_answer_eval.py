@@ -22,6 +22,7 @@ from eval.answer_eval import (
     refusal_metrics,
     rescore,
     typed_sample,
+    with_ids,
     write_report,
 )
 from eval.gate_calibration import calibrate
@@ -84,6 +85,16 @@ def test_typed_sample_takes_the_first_question_of_each_type():
     picked = typed_sample(questions)
     assert [q["id"] for q in picked] == ["seed-01", "seed-05", "seed-07", "seed-09", "q41"]
     assert sorted(q["type"] for q in picked) == sorted(DRY_RUN_TYPES)
+
+
+def test_ids_add_questions_to_the_dry_run_in_test_set_order():
+    questions = load_questions()
+    picked, added = with_ids(questions, typed_sample(questions), "q45, seed-05,q23")
+    assert added == ["q45", "q23"]  # seed-05 is already in the sample
+    assert [q["id"] for q in picked] == ["seed-01", "seed-05", "seed-07", "seed-09", "q23", "q41",
+                                         "q45"]  # fmt: skip
+    with pytest.raises(SystemExit):
+        with_ids(questions, [], "q45,p9-99")
 
 
 def test_levenshtein_and_char_score():

@@ -31,7 +31,7 @@ keeps the classic pipeline (above) until Task 10.
 Usage:
     uv run python -m generation.answer "câu hỏi" [--pipeline classic|agent] [--mode current|all]
         [--json] [--no-gate] [--no-followup] [--rerank] [--answer-effort low|medium]
-        [--prompt a2|a3|a3t] [--device auto]
+        [--prompt a2|a3|a3t|a4t] [--agent-version ag1|ag2] [--device auto]
 """
 
 from __future__ import annotations
@@ -807,6 +807,7 @@ def load_pipeline(
     read_only_cache: bool = False,
     answer_prompt: str | None = None,
     followup: bool | None = None,
+    agent_version: str | None = None,
 ) -> AnswerPipeline:
     """Load the structured index, bge-m3 (and the reranker when asked) and the chat models.
     With warm_up, the models are loaded and run once here, not on the first question. With
@@ -814,8 +815,9 @@ def load_pipeline(
 
     pipeline: "classic" (the default here) or "agent" (generation.agent, which also loads the
     article store for get_article; `followup` switches its graded follow-up, default per the
-    Task 9 decision). gate_threshold and answer_prompt are the pipeline's own unless given; a
-    gate_threshold of None turns the gate off."""
+    Task 9 decision; `agent_version` picks its switches, default generation.agent's
+    DEFAULT_AGENT_VERSION). gate_threshold and answer_prompt are the pipeline's own unless given
+    (the agent's prompt is its version's); a gate_threshold of None turns the gate off."""
     from ingestion.metadata import load_metadata
     from retrieval.embedder import Embedder
     from retrieval.hybrid import RetrievalIndex
@@ -838,8 +840,12 @@ def load_pipeline(
     }
     built: AnswerPipeline
     if pipeline == "agent":
-        from generation.agent import AGENT_GATE_THRESHOLD, FOLLOWUP_DEFAULT, AgentPipeline
-        from generation.prompts import AGENT_ANSWER_PROMPT_VERSION
+        from generation.agent import (
+            AGENT_GATE_THRESHOLD,
+            DEFAULT_AGENT_VERSION,
+            FOLLOWUP_DEFAULT,
+            AgentPipeline,
+        )
         from tools.articles import ArticleStore
 
         threshold = AGENT_GATE_THRESHOLD if gate_threshold == DEFAULT_GATE else gate_threshold
@@ -849,7 +855,8 @@ def load_pipeline(
             store=ArticleStore.load(metadata=metadata),
             followup=FOLLOWUP_DEFAULT if followup is None else followup,
             gate_threshold=threshold,  # type: ignore[arg-type]
-            answer_prompt=answer_prompt or AGENT_ANSWER_PROMPT_VERSION,
+            version=agent_version or DEFAULT_AGENT_VERSION,
+            answer_prompt=answer_prompt,
             **common,
         )
     else:
@@ -974,6 +981,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--prompt", choices=ANSWER_PROMPT_VERSIONS, default=None, help="default: the pipeline's"
     )
+    from generation.agent import AGENT_VERSIONS  # here: generation.agent imports this module
+
+    parser.add_argument(
+        "--agent-version", choices=tuple(AGENT_VERSIONS), default=None, help="agent: its switches"
+    )
     parser.add_argument("--device", default="auto")
     args = parser.parse_args(argv)
     pipeline = load_pipeline(
@@ -984,6 +996,7 @@ def main(argv: list[str] | None = None) -> int:
         run="cli",
         answer_prompt=args.prompt,
         followup=False if args.no_followup else None,
+        agent_version=args.agent_version,
     )
     print(f"models loaded and warmed up in {pipeline.load_seconds} s", file=sys.stderr)
     result = pipeline.answer(args.question, mode=args.mode, gate=not args.no_gate)

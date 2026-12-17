@@ -7,7 +7,7 @@ from datetime import date
 import pytest
 from conftest import METADATA, VBHN
 
-from generation.agent import AgentPipeline
+from generation.agent import AGENT_VERSIONS, AgentPipeline
 from generation.answer import AnswerOutput, Citation, check_answer, format_result
 from generation.corrective import GradeOutput
 from generation.fakes import FakeJSONChatModel
@@ -51,7 +51,7 @@ def make_agent(tiny_index, tmp_path):
     index, embedder, _ = tiny_index
 
     def build(understanding, answers=(), grades=(), *, gate_threshold=None, followup=True,
-              top_k=8):  # fmt: skip
+              top_k=8, version="ag1"):  # fmt: skip
         chats = {
             "query": FakeJSONChatModel(responses=[understanding] * 3),
             "answer": FakeJSONChatModel(responses=list(answers)),
@@ -65,6 +65,7 @@ def make_agent(tiny_index, tmp_path):
             followup=followup,
             chat_factory=lambda role, **_: chats[role],
             gate_threshold=gate_threshold,
+            version=version,
             top_k=top_k,
             recorder=UsageRecorder("test", ledger_path=tmp_path / "usage.jsonl"),
             today=TODAY,
@@ -229,6 +230,90 @@ def test_agent_settings_name_its_prompts_and_caps(make_agent):
     assert agent.answer_prompt == AGENT_ANSWER_PROMPT_VERSION
     nodes = set(agent.graph.get_graph().nodes)
     assert {"understand", "retrieve", "gate", "correct", "call_tools", "answer", "refuse"} <= nodes
+
+
+# --- agent versions (Task 10) -----------------------------------------------------------------
+
+
+def test_agent_versions_fix_their_switches(make_agent):
+    ag1, _ = make_agent(understood(LIMIT_Q))
+    ag2, _ = make_agent(understood(LIMIT_Q), version="ag2")
+    s1, s2 = ag1.settings(), ag2.settings()
+    assert (s1["agent_version"], s1["answer_prompt"], s1["tool_results"]) == ("ag1", "a3t", "r1")
+    assert (s2["agent_version"], s2["answer_prompt"], s2["tool_results"]) == ("ag2", "a4t", "r2")
+    assert (s1["corrective"]["links"], s1["corrective"]["followup_slots"]) == ("all", 0)
+    assert (s2["corrective"]["links"], s2["corrective"]["followup_slots"]) == ("fit", 1)
+    assert s2["agent_switches"] == {"name": "ag2", "links": "fit", "followup_slot": True,
+                                    "answer_prompt": "a4t", "tool_results": "r2"}  # fmt: skip
+    assert AGENT_VERSIONS["ag1"].answer_prompt == AGENT_ANSWER_PROMPT_VERSION
+    with pytest.raises(ValueError):
+        make_agent(understood(LIMIT_Q), version="ag9")
+
+
+@pytest.mark.parametrize(
+    ("version", "route", "followup", "budget"),
+    [
+        ("ag1", "documents", True, 6),
+        ("ag2", "documents", True, 5),  # one slot kept for the graded follow-up
+        ("ag2", "documents", False, 6),  # no follow-up, no slot kept
+        ("ag2", "check_limit", True, 6),  # the calculation route has no follow-up
+    ],
+)
+def test_ag2_keeps_one_slot_for_the_followup(make_agent, monkeypatch, version, route, followup,
+                                              budget):  # fmt: skip
+    seen = {}
+
+    def spy(*args, fit=False, budget=6, **kwargs):
+        seen.update(fit=fit, budget=budget)
+        return [], {"rule": "fit" if fit else "all", "budget": budget}
+
+    monkeypatch.setattr("generation.corrective.follow_links", spy)
+    if route == "check_limit":
+        und = understood(FIT_Q, route="calculation", tool="check_limit")
+        answers = [{"tool_calls": [{"name": "check_limit", "args": FIT_ARGS}]}, cites_article_26]
+    else:
+        und, answers = understood(LIMIT_Q), [cites_article_26]
+    agent, _ = make_agent(und, answers, [COMPLETE], followup=followup, version=version)
+    result = agent.answer(FIT_Q if route == "check_limit" else LIMIT_Q)
+    assert seen == {"fit": version == "ag2", "budget": budget}
+    assert result.corrective["links"]["budget"] == budget
+
+
+def test_ag2_answers_with_a4t_and_r2_tool_results(make_agent):
+    reply = AnswerOutput(answer="Mỗi tháng bạn trả 2.647.842 đồng.", citations=[],
+                         answerability="full")  # fmt: skip
+    tool = {"tool_calls": [{"name": "calc_installment", "args": LOAN_ARGS}]}
+    results = {}
+    for version in ("ag1", "ag2"):
+        agent, chats = make_agent(understood(LOAN_Q, route="calculation", tool="calc_installment"),
+                                  [tool, reply], version=version)  # fmt: skip
+        result = agent.answer(LOAN_Q)
+        results[version] = (result, chats["answer"].calls[1])
+    (r1, msgs1), (r2, msgs2) = results["ag1"], results["ag2"]
+    monthly = "Lãi suất tháng = lãi suất năm / 12 = 20% / 12 ≈ 1,667%/tháng"
+    assert monthly not in r1.tool_calls[0]["rendered"] and monthly in r2.tool_calls[0]["rendered"]
+    assert monthly in msgs2[-1].content  # the model reads what the checks read
+    assert "các văn bản hiện có không quy định nội dung đó" in msgs1[0].content  # a3t
+    assert "không tìm thấy nội dung đó trong các đoạn trích" in msgs2[0].content  # a4t
+
+
+def test_the_correct_and_tools_events_carry_labels(make_agent):
+    grade = GradeOutput(complete=False, missing="x", query="dữ liệu cá nhân")
+    agent, _ = make_agent(understood(LIMIT_Q), [cites_article_26], [grade], top_k=2,
+                          version="ag2")  # fmt: skip
+    events = []
+    agent.answer(LIMIT_Q, on_stage=lambda stage, state, data: events.append((stage, state, data)))
+    [correct] = [d for s, st, d in events if s == "correct" and st == "end"]
+    assert correct["chunks"] and len(correct["chunks"]) == len(correct["added"])
+    assert {"n", "document", "provision", "snippet"} <= set(correct["chunks"][0])
+    agent, _ = make_agent(understood(LOAN_Q, route="calculation", tool="calc_installment"),
+                          [{"tool_calls": [{"name": "calc_installment", "args": LOAN_ARGS}]},
+                           AnswerOutput(answer="2.647.842 đồng.", citations=[],
+                                        answerability="full")])  # fmt: skip
+    events.clear()
+    agent.answer(LOAN_Q, on_stage=lambda stage, state, data: events.append((stage, state, data)))
+    [tools] = [d for s, st, d in events if s == "tools" and st == "end"]
+    assert tools["calls"][0]["summary"].startswith("15.000.000 đồng, 20%/năm, 6 tháng")
 
 
 # --- checks c3 --------------------------------------------------------------------------------

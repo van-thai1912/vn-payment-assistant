@@ -26,16 +26,24 @@ round, and the gate on the documents route only.
 - refuse: refused_by_route (the out_of_scope route; no retrieval and no answer call) or
   refused_by_gate, with the classic refusal text.
 
-on_stage events: query, retrieve, correct, tools, answer, check, repair (the demo stays on the
-classic pipeline until Task 10). The result's pipeline is "agent"; route, corrective and
-tool_calls say what the graph did, and its context lists the retrieved chunks first, then the
-added blocks (`added_by`).
+on_stage events: query, retrieve, correct, tools, answer, check, repair. The correct event
+carries the added blocks' labels and the tools event each call's summary, for display. The
+result's pipeline is "agent"; route, corrective and tool_calls say what the graph did, and its
+context lists the retrieved chunks first, then the added blocks (`added_by`).
+
+Versions (AGENT_VERSIONS; reports record the version and its switches): ag1 is Task 9's agent;
+ag2 (Task 10) has the three fixes of the Task 9 report, section 9.1: the links follow the card
+rows only for a card question and keep one of the six slots for the follow-up (generation.
+corrective), the answer prompt is a4t (a missing answer is "not found in the passages", naming
+what is missing) and the tool results are rendered as r2 (with the values the model used to
+work out itself). DEFAULT_AGENT_VERSION is the one the CLI, the evaluations and the demo use.
 """
 
 from __future__ import annotations
 
 import time
 from collections.abc import Sequence
+from dataclasses import asdict, dataclass
 from datetime import date
 from typing import Any, TypedDict
 
@@ -50,9 +58,11 @@ from generation.answer import (
     _ms,
     context_entry,
     stage_chunks,
+    tool_summary,
 )
 from generation.llm import make_chat_model, structured_call, tool_turn
 from generation.prompts import (
+    AGENT_ANSWER_PROMPT_V2,
     AGENT_ANSWER_PROMPT_VERSION,
     GATE_REFUSAL_TEXT,
     GRADE_PROMPT_VERSION,
@@ -82,6 +92,33 @@ AGENT_GATE_THRESHOLD: float | None = 0.503
 # (eval/reports/decision_20261217-121833.json). --no-followup turns it off.
 FOLLOWUP_DEFAULT = True
 MAX_TOOL_CALLS = 3
+
+
+@dataclass(frozen=True)
+class AgentVersion:
+    """A frozen set of the agent's switches; a measured version is never changed afterwards.
+
+    links: "all" (follow every appendix row the context names) or "fit" (the card pair only for
+    a card question); followup_slot: keep corrective.FOLLOWUP_SLOTS of the slots for the graded
+    follow-up when it will run; answer_prompt: the answer prompt version; tool_results: the
+    tool-result rendering (generation.prompts.TOOL_RESULT_VERSIONS)."""
+
+    name: str
+    links: str
+    followup_slot: bool
+    answer_prompt: str
+    tool_results: str
+
+    def describe(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+# ag1: Task 9's agent, as measured then. ag2: the three Task 10 fixes (Task 9 report, 9.1).
+AGENT_VERSIONS = {
+    "ag1": AgentVersion("ag1", "all", False, AGENT_ANSWER_PROMPT_VERSION, "r1"),
+    "ag2": AgentVersion("ag2", "fit", True, AGENT_ANSWER_PROMPT_V2, "r2"),
+}
+DEFAULT_AGENT_VERSION = "ag1"
 
 
 class AgentState(TypedDict, total=False):
@@ -114,17 +151,21 @@ class AgentPipeline(AnswerPipeline):
         store: Any = None,
         followup: bool = FOLLOWUP_DEFAULT,
         gate_threshold: float | None = AGENT_GATE_THRESHOLD,
-        answer_prompt: str = AGENT_ANSWER_PROMPT_VERSION,
+        version: str = DEFAULT_AGENT_VERSION,
+        answer_prompt: str | None = None,
         chat_factory: Any = make_chat_model,
         **kwargs: Any,
     ) -> None:
+        if version not in AGENT_VERSIONS:
+            raise ValueError(f"unknown agent version {version!r}; known: {tuple(AGENT_VERSIONS)}")
+        self.version = AGENT_VERSIONS[version]
         super().__init__(
             index,
             embedder,
             metadata=metadata,
             chat_factory=chat_factory,
             gate_threshold=gate_threshold,
-            answer_prompt=answer_prompt,
+            answer_prompt=answer_prompt or self.version.answer_prompt,
             **kwargs,
         )
         self.store = store
@@ -137,6 +178,8 @@ class AgentPipeline(AnswerPipeline):
         out.update(
             {
                 "pipeline": "agent",
+                "agent_version": self.version.name,
+                "agent_switches": self.version.describe(),
                 "understand_prompt": UNDERSTAND_PROMPT_VERSION,
                 "grade_prompt": GRADE_PROMPT_VERSION,
                 "prompt_hash": agent_prompt_hash(self.answer_prompt),
@@ -148,8 +191,13 @@ class AgentPipeline(AnswerPipeline):
                     "max_reference_links": corrective.MAX_REFERENCE_LINKS,
                     "reference_source_top": corrective.REFERENCE_SOURCE_TOP,
                     "max_followup": corrective.MAX_FOLLOWUP,
+                    "links": self.version.links,
+                    "followup_slots": corrective.FOLLOWUP_SLOTS
+                    if self.version.followup_slot
+                    else 0,
                 },
                 "tools": list(CALC_TOOLS),
+                "tool_results": self.version.tool_results,
                 "max_tool_calls": MAX_TOOL_CALLS,
             }
         )
@@ -290,30 +338,23 @@ class AgentPipeline(AnswerPipeline):
         retrieved_k = len(context)
         _emit(on_stage, "correct", "start", {"route": state["route"]})
         step = time.perf_counter()
-        budget = corrective.MAX_ADDED
-        appendix: list[corrective.Addition] = []
-        if corrective.asks_confirmation(state["question"], state["query"].query):
-            appendix = corrective.appendix_links(
-                context,
-                self.index.nodes,
-                self.index.allowed.get(mode),
-                limit=min(corrective.MAX_APPENDIX_LINKS, budget),
-            )
-        budget -= len(appendix)
-        references: list[corrective.Addition] = []
-        if self.store is not None and budget > 0:
-            references = corrective.reference_links(
-                context,
-                self.store,
-                limit=min(corrective.MAX_REFERENCE_LINKS, budget),
-                extra=appendix,
-            )
-            budget -= len(references)
-        additions = appendix + references
+        will_follow_up = state["route"] == "documents" and self.followup
+        reserved = corrective.FOLLOWUP_SLOTS if self.version.followup_slot and will_follow_up else 0
+        additions, links = corrective.follow_links(
+            context,
+            state["question"],
+            state["query"].query,
+            self.index.nodes,
+            self.index.allowed.get(mode),
+            self.store,
+            fit=self.version.links == "fit",
+            budget=corrective.MAX_ADDED - reserved,
+        )
+        budget = corrective.MAX_ADDED - len(additions)
         context = self._extend(context, additions, today)
         after_links_k = len(context)
         followup: dict[str, Any] = {"ran": False}
-        if state["route"] == "documents" and self.followup and budget > 0:
+        if will_follow_up and budget > 0:
             query = state["query"]
             grade = structured_call(
                 self.grade_chat,
@@ -351,6 +392,7 @@ class AgentPipeline(AnswerPipeline):
             "after_links_k": after_links_k,
             "final_k": len(context),
             "added": added,
+            "links": links,
             "followup": followup,
         }
         result.timings_ms["correct"] = _ms(step)
@@ -358,7 +400,12 @@ class AgentPipeline(AnswerPipeline):
             on_stage,
             "correct",
             "end",
-            {"added": added, "followup": followup, "ms": result.timings_ms["correct"]},
+            {
+                "added": added,
+                "chunks": stage_chunks(context[retrieved_k:]),  # their labels, for display
+                "followup": followup,
+                "ms": result.timings_ms["correct"],
+            },
         )
         return {"context": context}
 
@@ -389,13 +436,14 @@ class AgentPipeline(AnswerPipeline):
                 output = run_tool(name, args, today=today)
             else:
                 output = {"ok": False, "error": "unknown_tool", "message": f"Không có {name}."}
+            rendered = render_tool_result(name, args, output, self.version.tool_results)
             calls.append(
                 {
                     "name": name,
                     "args": args,
                     "id": call.get("id"),
                     "result": output,
-                    "rendered": "\n".join(render_tool_result(name, args, output)),
+                    "rendered": "\n".join(rendered),
                     "ms": _ms(started),
                 }
             )
@@ -413,7 +461,14 @@ class AgentPipeline(AnswerPipeline):
             "tools",
             "end",
             {
-                "calls": [{"name": c["name"], "ok": c["result"].get("ok")} for c in calls],
+                "calls": [
+                    {
+                        "name": c["name"],
+                        "ok": c["result"].get("ok"),
+                        "summary": tool_summary(c["name"], c["args"], c["result"]),
+                    }
+                    for c in calls
+                ],
                 "error": turn.error,
                 "ms": result.timings_ms["tools"],
             },

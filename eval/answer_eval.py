@@ -11,6 +11,9 @@ Usage (--pipeline defaults to generation.answer.DEFAULT_PIPELINE, the agent sinc
     uv run python -m eval.answer_eval --full                # all 50 questions of v1
     uv run python -m eval.answer_eval --answer-effort low   # the effort comparison
     uv run python -m eval.answer_eval --prompt a3           # an answer prompt version
+    uv run python -m eval.answer_eval --dev --agent-version ag2 --ids p2-52,q45
+                                      # an agent version (Task 10); --ids adds those questions
+                                      # to the dry run
     uv run python -m eval.answer_eval --rescore eval/reports/answers_<ts>.json [--testset …]
     uv run python -m eval.answer_eval --compare <report A> <report B>
     uv run python -m eval.answer_eval --testset eval/testset/questions_v2.jsonl --full \
@@ -80,6 +83,7 @@ from eval.retrieval import (
     testset_paths,
     testset_record,
 )
+from generation.agent import AGENT_VERSIONS
 from generation.answer import (
     CHECKS_VERSION,
     DEFAULT_PIPELINE,
@@ -158,6 +162,22 @@ def agent_sample(questions: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
         if first is not None:
             picked.append(first)
     return sorted(picked, key=lambda q: questions.index(q))
+
+
+def with_ids(
+    questions: Sequence[dict[str, Any]], selected: Sequence[dict[str, Any]], ids: str
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """The dry-run sample plus the questions named in `ids` (comma-separated), in test-set order;
+    an id the test sets do not hold stops the run."""
+    wanted = [i.strip() for i in ids.split(",") if i.strip()]
+    by_id = {q["id"]: q for q in questions}
+    unknown = [i for i in wanted if i not in by_id]
+    if unknown:
+        raise SystemExit(f"--ids: not in the test sets loaded: {', '.join(unknown)}")
+    picked = list(selected)
+    added = [i for i in dict.fromkeys(wanted) if by_id[i] not in picked]
+    picked += [by_id[i] for i in added]
+    return sorted(picked, key=lambda q: questions.index(q)), added
 
 
 def expected_answerability(qtype: str) -> str:
@@ -924,6 +944,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--no-followup", action="store_true", help="agent: no graded follow-up retrieval"
     )
+    parser.add_argument(
+        "--agent-version", choices=tuple(AGENT_VERSIONS), default=None, help="agent: its switches"
+    )
+    parser.add_argument(
+        "--ids", default=None, help="comma-separated question ids added to the dry run sample"
+    )
     parser.add_argument("--limit", type=int, default=None, help="the first N questions")
     parser.add_argument("--full", action="store_true", help="every question")
     parser.add_argument("--concurrency", type=int, default=4)
@@ -981,6 +1007,9 @@ def main(argv: list[str] | None = None) -> int:
     else:
         selected = typed_sample(questions)
         selection = "dry run: the first " + ", ".join(DRY_RUN_TYPES) + " question"
+    if dry_run and args.ids:
+        selected, added = with_ids(questions, selected, args.ids)
+        selection += f", plus {', '.join(added)} (--ids)"
     pre = None
     if not dry_run:
         pre = preflight_estimate(
@@ -1003,6 +1032,7 @@ def main(argv: list[str] | None = None) -> int:
         run="answer_eval",
         answer_prompt=args.prompt,
         followup=False if args.no_followup else None,
+        agent_version=args.agent_version,
     )
     print(f"models loaded and warmed up in {pipeline.load_seconds} s; {len(selected)} questions")
     records, stopped = run_answers(

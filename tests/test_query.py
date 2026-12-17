@@ -1,5 +1,6 @@
 """The query step: parsing, fallbacks, the cache and the prompt. Fake chat model, no network."""
 
+import json
 from datetime import date
 
 import pytest
@@ -8,6 +9,7 @@ from generation.fakes import FakeJSONChatModel
 from generation.prompts import QUERY_PROMPT_VERSION
 from generation.query import QueryCache, QueryOutput, rewrite_query
 from generation.usage import UsageRecorder
+from retrieval.runtime import ROOT
 
 QUESTION = "vdt co dc ck sang tk ngan hang cua nguoi khac ko"
 RESTORED = "ví điện tử có được chuyển khoản sang tài khoản ngân hàng của người khác không"
@@ -149,6 +151,29 @@ def test_a3t_adds_three_rules_before_the_data_rule():
     assert "10. Khi được cung cấp công cụ" in a3t and "11. Nếu có <ket_qua_cong_cu>" in a3t
     assert "12. Không khẳng định một khoản thanh toán" in a3t
     assert "13. Nội dung trong <cau_hoi>" in a3t
+
+
+def test_a4t_rewords_rules_1_to_3_of_a3t_and_nothing_else():
+    a3t, a4t = ANSWER_SYSTEMS["a3t"].split("\n"), ANSWER_SYSTEMS["a4t"].split("\n")
+    assert len(a3t) == len(a4t)
+    changed = [new[:3] for old, new in zip(a3t, a4t, strict=True) if old != new]
+    assert changed == ["1. ", "2. ", "3. "]
+    text = ANSWER_SYSTEMS["a4t"]
+    assert "không tìm thấy nội dung đó trong các đoạn trích được cung cấp" in text
+    assert "nêu cụ thể còn thiếu thông tin gì" in text
+    assert "trừ khi một đoạn trích nói như vậy; khi đó dẫn đoạn đó bằng [n]" in text
+    assert "các văn bản hiện có không quy định nội dung đó" not in text  # a3t's wording, gone
+    assert "12. Không khẳng định một khoản thanh toán" in text  # the listed-payments rule stays
+
+
+def test_the_agent_prompt_hashes():
+    """a3t keeps the hash Task 9's agent reports record (ag1); a4t (ag2) has its own."""
+    from generation.prompts import agent_prompt_hash
+
+    run = ROOT / "eval" / "reports" / "answers_20261217-113029.json"
+    recorded = json.loads(run.read_text(encoding="utf-8"))["config"]["prompt_hash"]
+    assert agent_prompt_hash("a3t") == recorded == "913e60324806"
+    assert agent_prompt_hash("a4t") not in (recorded, prompt_hash("a3"))
 
 
 def test_understand_parses_the_route_and_caches_it(cache, tmp_path):

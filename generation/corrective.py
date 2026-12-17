@@ -13,6 +13,10 @@ The cap fills in this order:
    present only through its confirmation rows brings its other types, and a Phụ lục 04 row
    without a Phụ lục 03 row brings that single row. The rows come from the index by chunk id
    (`#pl02-loai-x`, `#pl04-loai-x`, `#pl03-dong-1`); rows already in the context are skipped.
+   Agent version ag2 (Task 10) follows only the rows that fit the question: the card pair (03/04,
+   card payments) only when about_card() finds the question is about a card; the account pair
+   (01/02) as before. ag2 also keeps FOLLOWUP_SLOTS of the MAX_ADDED slots for the follow-up when
+   it will run, so the links fill at most MAX_ADDED - FOLLOWUP_SLOTS (the agent sets the limits).
 2. Reference links (no LLM call, at most MAX_REFERENCE_LINKS): clause-level references to
    another article of the same document ("khoản 2 Điều 25", "điểm b khoản 2 Điều 25 Thông tư
    này") in the body of the top REFERENCE_SOURCE_TOP chunks. A reference followed by the name or
@@ -42,6 +46,7 @@ MAX_ADDED = 6
 MAX_APPENDIX_LINKS = 4
 MAX_REFERENCE_LINKS = 2
 MAX_FOLLOWUP = 2
+FOLLOWUP_SLOTS = 1  # ag2: slots kept for the graded follow-up when it will run
 REFERENCE_SOURCE_TOP = 3
 APPENDIX_SLUG = "50-2024-tt-nhnn-vbhn"
 APPENDIX_PAIRS = {"01": "02", "03": "04"}
@@ -62,6 +67,10 @@ CONFIRMATION_WORDS = (
     "emv",
     "3ds",
 )
+# A card question (ag2): "thẻ" as a word in the accented text, unless a matrix-card OTP (a
+# confirmation method) or an ID card follows; or one of CARD_WORDS in the accent-free text.
+CARD_WORD = re.compile(r"(?<!\w)thẻ(?!\w)(?!\s+(?:ma\s+trận|căn\s+cước))")
+CARD_WORDS = ("card", "mastercard", "visa")
 TYPE_CELL = re.compile(r"Giao dịch loại ([A-G])\s*:\s*(.*)$")
 EMPTY_CELL = "(để trống)"
 # After a reference: the name or number of another document ("Nghị định số 52/2024/NĐ-CP").
@@ -104,6 +113,22 @@ def asks_confirmation(*texts: str) -> bool:
     return any(f" {word} " in folded for word in CONFIRMATION_WORDS)
 
 
+def about_card(*texts: str) -> bool:
+    """Is the question about a card payment, the subject of Phụ lục 03/04 (ag2)? "thẻ" as a word in
+    the accented question or restored query, not followed by "ma trận" or "căn cước"; or "card",
+    "mastercard" or "visa" accent-free. The accented form matters: accent-free "the" is also
+    "thể" in "có thể". The understand step restores the diacritics of a question typed without
+    them, so its restored query carries the "thẻ"."""
+    for text in texts:
+        accented = nfc(text or "").lower()
+        if CARD_WORD.search(accented):
+            return True
+        folded = " " + re.sub(r"[^a-z0-9]+", " ", remove_diacritics(accented)) + " "
+        if any(f" {word} " in folded for word in CARD_WORDS):
+            return True
+    return False
+
+
 def row_types(text: str) -> list[str]:
     """The transaction types an appendix row's non-empty cells name, in order (A-G)."""
     found = []
@@ -128,17 +153,19 @@ def appendix_links(
     nodes: dict[str, Any],
     allowed: Iterable[str] | None = None,
     limit: int = MAX_APPENDIX_LINKS,
+    card_pair: bool = True,
 ) -> list[Addition]:
     """The Phụ lục 02/04 rows the context's appendix rows point to (see the module docstring).
     `context` holds objects with .meta and .text (ContextChunk), in rank order; `nodes` maps
     chunk ids to index nodes (with .metadata and .text); `allowed` limits the targets to the
-    chunk ids of the retrieval mode. The caller checks asks_confirmation first."""
+    chunk ids of the retrieval mode; with card_pair False (ag2, a question not about a card) the
+    Phụ lục 03/04 rows are not followed. The caller checks asks_confirmation first."""
     have = {c.meta.get("chunk_id") or getattr(c, "chunk_id", "") for c in context}
     allowed_set = set(allowed) if allowed is not None else None
     rows: dict[str, list[Any]] = {}
     for chunk in context:  # rank order: each pair's rows, best first
         pair = _pair_of(chunk.meta)
-        if pair is not None:
+        if pair is not None and (card_pair or pair != "03"):
             rows.setdefault(pair, []).append(chunk)
     targets: list[tuple[str, dict[str, Any]]] = []
     for pair, chunks in rows.items():  # pairs in the order of their best-ranked row
@@ -275,6 +302,49 @@ def reference_links(
             out.append(addition)
             present.append(addition)
     return out
+
+
+# --- the link part of a round -----------------------------------------------------------------
+
+
+def follow_links(
+    context: Sequence[Any],
+    question: str,
+    restored: str,
+    nodes: dict[str, Any],
+    allowed: Iterable[str] | None,
+    store: Any,
+    *,
+    fit: bool = False,
+    budget: int = MAX_ADDED,
+) -> tuple[list[Addition], dict[str, Any]]:
+    """The appendix links, then the reference links, within `budget` slots: what the agent adds
+    before the graded follow-up (the replay in eval.fix_decision runs the same function). With
+    `fit` (ag2), the card pair is followed only for a card question. Returns the additions and a
+    summary for the record."""
+    asks = asks_confirmation(question, restored)
+    card = about_card(question, restored) if fit else None
+    appendix: list[Addition] = []
+    if asks and budget > 0:
+        appendix = appendix_links(
+            context,
+            nodes,
+            allowed,
+            limit=min(MAX_APPENDIX_LINKS, budget),
+            card_pair=card is not False,
+        )
+    references: list[Addition] = []
+    if store is not None and budget - len(appendix) > 0:
+        references = reference_links(
+            context, store, limit=min(MAX_REFERENCE_LINKS, budget - len(appendix)), extra=appendix
+        )
+    summary = {
+        "rule": "fit" if fit else "all",
+        "asks_confirmation": asks,
+        "about_card": card,
+        "budget": budget,
+    }
+    return appendix + references, summary
 
 
 # --- follow-up --------------------------------------------------------------------------------

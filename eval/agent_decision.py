@@ -182,11 +182,14 @@ def decide(
     run_day: str | None,
     ragas_classic: Sequence[dict[str, Any]] = (),
     ragas_agent: Sequence[dict[str, Any]] = (),
+    followup_on: bool | None = None,
 ) -> dict[str, Any]:
+    """Criteria 1-8 (the module docstring). `followup_on` fixes whether the follow-up ships
+    (Task 10 judges it on, as Task 9 decided); None decides it by the grader rule (Task 9)."""
     criteria: dict[str, Any] = {}
     recall_a, recall_c = recall_metrics(agent), recall_metrics(classic)
     grader = grader_rule(agent, recall_a)
-    ships_followup = bool(grader["keeps_followup_on"])
+    ships_followup = bool(grader["keeps_followup_on"]) if followup_on is None else followup_on
     calc = calculation_metrics(agent)
     tools = tool_call_metrics(agent, run_day)
     criteria["1_calculation"] = {

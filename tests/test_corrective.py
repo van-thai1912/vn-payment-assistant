@@ -120,6 +120,84 @@ def test_the_better_ranked_pair_goes_first_and_04_brings_back_03():
     added = corrective.appendix_links([pl04, pl01], nodes)
     assert [a.chunk_id.split("#")[1] for a in added] == [
         "pl04-loai-f", "pl04-loai-g", "pl03-dong-1", "pl02-loai-a"]  # fmt: skip
+    # ag2, a question not about a card: the card rows are not followed, the 01-02 pair is
+    added = corrective.appendix_links([pl04, pl01], nodes, card_pair=False)
+    assert [a.chunk_id.split("#")[1] for a in added] == [
+        "pl02-loai-a", "pl02-loai-b", "pl02-loai-c", "pl02-loai-d"]  # fmt: skip
+
+
+# --- ag2: rows that fit the question ----------------------------------------------------------
+
+
+P2_52 = (
+    "Doanh nghiệp của mình thành lập từ năm 2015, đã giao dịch với ngân hàng này nhiều năm. Kế"
+    " toán cần trả nhà cung cấp 800 triệu sang ngân hàng khác bằng internet banking, hôm nay chưa"
+    " có giao dịch nào khác. Theo bảng phân loại giao dịch thì khoản này thuộc loại gì, bắt buộc"
+    " xác thực tối thiểu ra sao?"
+)
+
+
+@pytest.mark.parametrize(
+    ("texts", "card"),
+    [
+        (("Mua vé xem phim online 300 nghìn bằng thẻ, ngân hàng có bắt nhập OTP không?",), True),
+        (("thanh toan the online tren 100tr", "thanh toán thẻ online trên 100 triệu"), True),
+        (("Thẻ tín dụng của mình thanh toán ở nước ngoài thì xác thực sao?",), True),
+        (("Trả bằng Visa trên web thì cần OTP không?",), True),
+        (("Thanh toán bằng credit card có cần mã PIN?",), True),
+        ((P2_52,), False),
+        (("Mình có thể chuyển 20 triệu qua app không?",), False),  # "thể", not "thẻ"
+        (("thanh toan the online",), False),  # accent-free only: the restored query decides
+        (("Ngân hàng cho xác thực bằng thẻ ma trận OTP được không?",), False),
+        (("Mở ví cần thẻ căn cước không?",), False),
+        (("", "thanh toán thẻ ghi nợ"), True),
+    ],
+)
+def test_about_card(texts, card):
+    assert corrective.about_card(*texts) is card
+
+
+def card_question_context():
+    pl04 = block(1, f"{APPX}#pl04-loai-e", "50/2024 > Phụ lục 04 > Giao dịch loại E\nMã PIN.",
+                 kind="appendix", appendix="04")  # fmt: skip
+    pl01 = row(2, "I.3", {"A": "x", "B": "y", "C": "z", "D": "w"})
+    nodes = {**nodes_for("abcd"), **nodes_for("efg", appendix="04")}
+    return [pl04, pl01], nodes
+
+
+def test_follow_links_as_ag1_and_as_ag2():
+    context, nodes = card_question_context()
+    question = "Chuyển 20 triệu cho người khác thì ngân hàng phải xác thực bằng gì?"
+    ag1, info1 = corrective.follow_links(context, question, question, nodes, None, None)
+    assert [a.chunk_id.split("#")[1] for a in ag1][:2] == ["pl04-loai-f", "pl04-loai-g"]
+    assert info1 == {"rule": "all", "asks_confirmation": True, "about_card": None, "budget": 6}
+    ag2, info2 = corrective.follow_links(
+        context, question, question, nodes, None, None, fit=True, budget=5
+    )
+    assert [a.chunk_id.split("#")[1] for a in ag2] == ["pl02-loai-a", "pl02-loai-b",
+                                                       "pl02-loai-c", "pl02-loai-d"]  # fmt: skip
+    assert info2["about_card"] is False and info2["budget"] == 5
+    card_q = "Thanh toán thẻ 20 triệu thì ngân hàng phải xác thực bằng gì?"
+    ag2_card, _ = corrective.follow_links(context, card_q, card_q, nodes, None, None, fit=True)
+    assert ag2_card[0].chunk_id.endswith("pl04-loai-f")  # a card question keeps the card rows
+
+
+def test_follow_links_keep_the_budget_for_references_and_the_followup():
+    context = [
+        row(1, "I.2", {"A": "x", "B": "y", "C": "z", "D": "w"}),
+        clause_block(2, "28", "3", "3. Theo khoản 2 Điều 25 và khoản 4 Điều 19 Thông tư này."),
+    ]
+    question = "Thanh toán 6 triệu thì phải xác thực bằng gì?"
+    six, _ = corrective.follow_links(context, question, question, nodes_for("abcd"), None,
+                                     FakeStore())  # fmt: skip
+    assert [a.source for a in six] == ["appendix_link"] * 4 + ["reference_link"] * 2
+    five, _ = corrective.follow_links(context, question, question, nodes_for("abcd"), None,
+                                      FakeStore(), fit=True, budget=5)  # fmt: skip
+    assert [a.source for a in five] == ["appendix_link"] * 4 + ["reference_link"]
+    none, info = corrective.follow_links(context, "Hạn mức là bao nhiêu?", "", nodes_for("abcd"),
+                                         None, FakeStore(), fit=True, budget=5)  # fmt: skip
+    assert [a.source for a in none] == ["reference_link"] * 2
+    assert info["asks_confirmation"] is False
 
 
 # --- reference links --------------------------------------------------------------------------
