@@ -1,7 +1,11 @@
 """The answer-evaluation README section, built from hand-made reports. No network."""
 
+import json
+
+import pytest
 from test_answer_eval import record
 
+from eval import answer_summary
 from eval.answer_eval import all_metrics
 from eval.answer_summary import END, START, ragas_source_note, readme_section
 from eval.ragas_eval import CAVEATS, summarize_scores
@@ -47,8 +51,9 @@ def reports():
 def test_section_has_the_tables_and_the_caveats_next_to_the_scores():
     answers, ragas = reports()
     text = readme_section(answers, ragas, ("answers_y.json", "ragas_z.json"))
-    assert text.startswith("### Answer evaluation (test set v1)")
+    assert text.startswith("### Answer evaluation, one-pass pipeline (test set v1)")
     assert "gate at a dense top-1 cosine of 0.579" in text and "rescored" in text
+    assert "\nThe one-pass pipeline: claude-haiku-5-5 (effort medium" in text
     assert "| out of scope refused: gate / model / either | 0 / 1 / 1 of 1 |" in text
     assert "| answers passing every check |" in text
     assert "| faithfulness | 0.50 | 0.50 |" in text
@@ -122,7 +127,7 @@ def test_a_v2_section_with_the_prompt_comparison():
     other["metrics"] = all_metrics(other["questions"])
     compare = (other, other_ragas, ("answers_a2.json", "ragas_a2.json"))
     text = readme_section(answers, ragas, ("answers_a3.json", "ragas_a3.json"), None, compare)
-    assert text.startswith("### Answer evaluation (test set v2, held out)")
+    assert text.startswith("### Answer evaluation, one-pass pipeline (test set v2, held out)")
     assert "(2 in scope, 1 out of scope)" in text
     assert "Prompt a3 against prompt a2 on the same questions" in text
     assert "| measure | prompt a3 | prompt a2 |" in text
@@ -131,3 +136,21 @@ def test_a_v2_section_with_the_prompt_comparison():
         " | 1 of 1 |" in text
     )
     assert text.rstrip().endswith(HELD_OUT_NOTE)
+
+
+def test_readme_sections_are_the_one_pass_pipelines_so_an_agent_report_is_refused(
+    tmp_path, monkeypatch
+):
+    answers, ragas = reports()
+    answers["config"]["pipeline"]["pipeline"] = "agent"
+    text = readme_section(answers, ragas, ("a.json", "r.json"))
+    assert text.startswith("### Answer evaluation, agent (test set v1)")
+    paths = {"a.json": answers, "r.json": ragas}
+    for name, data in paths.items():
+        (tmp_path / name).write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    readme = tmp_path / "README.md"
+    readme.write_text("unchanged", encoding="utf-8")
+    monkeypatch.setattr(answer_summary, "README_PATH", readme)
+    with pytest.raises(SystemExit, match="one-pass pipeline's sections"):
+        answer_summary.main([str(tmp_path / "a.json"), str(tmp_path / "r.json"), "--readme"])
+    assert readme.read_text(encoding="utf-8") == "unchanged"

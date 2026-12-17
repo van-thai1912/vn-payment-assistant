@@ -27,10 +27,18 @@ Decided for phase 2 (Task 7's open questions):
 
 Decided in Task 9, by the rule fixed before the full runs (eval/reports/decision_20261217-121833.json):
 - The agent is the default pipeline of generation.answer and the eval scripts
-  (generation.answer.DEFAULT_PIPELINE). The demo keeps the classic pipeline until Task 10.
+  (generation.answer.DEFAULT_PIPELINE). Since Task 10 the demo answers with it too, with a
+  setting back to classic.
 - The graded follow-up stays on (generation.agent.FOLLOWUP_DEFAULT).
 - The agent's gate is 0.503 (generation.agent.AGENT_GATE_THRESHOLD, from
   eval/reports/gate_20261217-031818.json); classic keeps 0.579.
+
+Decided in Task 10:
+- The agent's gate stays at 0.503 as a safety net (Task 9, note 9.3.1). With the router in front
+  it caught no development out-of-scope question, and it refuses no development in-scope one.
+- The checks stay c3 in Task 10, so its comparison with Task 9 stays clean. Check rules c4 come
+  in Task 11: the number check reads "một tháng 2 triệu đồng" as the month "tháng 2" (p2-05 and
+  p2-06 needed a repair for it). c4 fixes that, and every report is rescored offline.
 
 Phase 1 (2026-12-11 to 2026-12-16): six legal documents with effective-date metadata,
 structure-aware chunking, hybrid retrieval (bge-m3 + BM25, optional reranker), cited answers
@@ -89,6 +97,20 @@ with rule-based checks, test sets v1 and v2, Recall@5, MRR and RAGAS, and a Chai
     the text in force from 2025-11-05, whose khoản 3 Điều 26 does not say. Before that date the
     original khoản 2 điểm b Điều 26 exempts those payments in words, so an answer for an earlier
     date that quotes it is right (p2-05, accepted in Task 9). The prompt stays as it ran
+  - versions (generation.agent.AGENT_VERSIONS, `--agent-version`; DEFAULT_AGENT_VERSION ships).
+    ag1 is Task 9's agent. ag2 (Task 10) changes four switches:
+    - links "fit": the card pair (Phụ lục 03 → 04, and a 04 row back to its 03 row) only when
+      the question or the restored query is about a card (corrective.about_card: an accented
+      "thẻ" not followed by "ma trận" or "căn cước", or the accent-free word "card"); the
+      account pair (01 → 02) as before;
+    - one of the 6 slots kept for the graded follow-up when it will run (documents route);
+    - answer prompt a4t: a3t with rules 1–3 reworded. When the passages lack the answer, it says
+      the answer was not found in the retrieved passages and names what is missing. It never
+      says the documents do not regulate something unless a passage says so (then cited);
+    - tool results r2 (generation.prompts.render_tool_result): r1 plus the values the model
+      tends to derive: the monthly rate, the conventions' constants (12 tháng, 365 ngày), the
+      month numbers, the last payment's rounding difference, and for check_limit the month and
+      a one-sentence conclusion. r1's text is byte-for-byte Task 9's
 - Tools (tools/, contracts in docs/tools.md): calc_installment (equal_payment, declining_balance,
   flat_rate), calc_savings_interest, check_limit (rows in data/tools/check_limit.yaml) and
   get_article (tools.articles.ArticleStore: the chunker's own text). Pure functions, JSON in and
@@ -178,8 +200,9 @@ with rule-based checks, test sets v1 and v2, Recall@5, MRR and RAGAS, and a Chai
   7. `uv run python -m eval.kaggle install runs/vn-payment-retrieval/<run>` (copies the indexes,
      cache and report into place and checks that they load here)
 - Answer one question: `uv run python -m generation.answer "câu hỏi"` (`--pipeline
-  classic|agent`, default the agent; `--mode current|all`, `--json`, `--no-gate`,
-  `--no-followup`, `--rerank`, `--answer-effort low|medium|high`, `--prompt a2|a3|a3t`, `--device`)
+  classic|agent`, default the agent; `--agent-version ag1|ag2`, default DEFAULT_AGENT_VERSION;
+  `--mode current|all`, `--json`, `--no-gate`, `--no-followup`, `--rerank`, `--answer-effort
+  low|medium|high`, `--prompt a2|a3|a3t|a4t`, `--device`)
 - Run a tool: `uv run python -m tools <name> '<json>'` (`--list`). PowerShell 5.1 strips the
   quotes inside a native argument, so escape them there: `uv run python -m tools
   calc_savings_interest '{\"deposit\": 1000000, \"annual_rate_percent\": 5, \"months\": 12}'`
@@ -194,8 +217,9 @@ with rule-based checks, test sets v1 and v2, Recall@5, MRR and RAGAS, and a Chai
 - Answer eval: `uv run python -m eval.answer_eval` (`--pipeline classic|agent`, default the
   agent; dry run: the first lookup, temporal, false_premise, partial and out_of_scope question,
   and for the agent also the first check_limit, installment and Phụ lục 02/04 question; `--limit
-  N`, `--full`, `--answer-effort`, `--concurrency 4`, `--max-cost 1.0`, `--prompt a2|a3|a3t`,
-  `--no-followup`, `--testset` (several files), `--dev` (v1 + v2 + p2);
+  N`, `--full`, `--answer-effort`, `--concurrency 4`, `--max-cost 1.0`, `--prompt a2|a3|a3t|a4t`,
+  `--no-followup`, `--testset` (several files), `--dev` (v1 + v2 + p2), `--agent-version
+  ag1|ag2`, `--ids p2-52,q45` (adds those questions to the dry run);
   eval/reports/answers_{ts}.json, with the agent's metrics: routes, tool calls, calculations,
   recall at each stage, corrective activity, refusal layers, cost and latency).
   `--rescore <report>` reruns the current checks on saved outputs with no API call and writes
@@ -210,6 +234,13 @@ with rule-based checks, test sets v1 and v2, Recall@5, MRR and RAGAS, and a Chai
 - Agent decision (Task 9, no API call): `uv run python -m eval.agent_decision --classic <answers
   v1> <answers v2> <answers p2> --agent <answers, dev> --ragas-classic <ragas v1> <v2> <p2>
   --ragas-agent <ragas>` (the rule in its docstring; eval/reports/decision_{ts}.json)
+- Fix decision (Task 10, no API call), eval/fix_decision.py:
+  - `uv run python -m eval.fix_decision replay <answers report of ag1>`: ag1's and ag2's links on
+    that run's retrieved contexts, and its calculation answers rechecked with r2's tool texts
+    (eval/reports/fix_replay_{ts}.json);
+  - `uv run python -m eval.fix_decision decide --classic <answers v1> <answers v2> <answers p2>
+    --previous <ag1's answers, dev> --agent <ag2's answers, dev>`: which fix to keep or revert,
+    by the rule in its docstring (eval/reports/fix_decision_{ts}.json)
 - Test set v2 runs of Task 7 (classic; held out then: no dry run, each once):
   `uv run python -m eval.answer_eval --pipeline classic --testset eval/testset/questions_v2.jsonl
   --full --prompt a3 --max-cost 0.50 --estimate-from eval/reports/answers_<v1 full run of
@@ -217,21 +248,27 @@ with rule-based checks, test sets v1 and v2, Recall@5, MRR and RAGAS, and a Chai
   then `uv run python -m eval.ragas_eval eval/reports/answers_<v2 run>.json --testset
   eval/testset/questions_v2.jsonl --full --max-cost 0.50 --estimate-from eval/reports/ragas_<v1
   full run>.json --device cpu`
-- README "Answer evaluation" sections (the report's test set: v1, or v2 held out):
+- README "Answer evaluation, one-pass pipeline" sections (classic reports only; the report's
+  test set: v1, or v2 held out):
   `uv run python -m eval.answer_summary <answers report> <ragas report> --readme`
   (`--compare-with <answers> <ragas>` adds another prompt's run on the same test set)
 - Demo: `uv run chainlit run app/ui.py` (http://localhost:8000; listens on 127.0.0.1 only;
-  loads the index and bge-m3 at startup; no new question once the usage ledger passes
+  answers with the agent, and the "Cách trả lời" setting switches to classic; loads the index
+  and bge-m3 at startup, once for both pipelines; no new question once the usage ledger passes
   DEMO_SPEND_CAP, default $12, or after 30 questions in a session)
-- Demo check: `uv run python -m app.demo` (the 5 starters through the pipeline with stage
+- Demo check: `uv run python -m app.demo` (the 5 starters through the agent with stage
   logging, a few cents; `--limit N`; eval/reports/demo_{ts}.json)
 - Demo GIF: `uv run python scripts/record_demo.py` (docs/demo.gif: Playwright drives the Edge
   installed on Windows through the 5 starters; reuses a demo on 127.0.0.1:8000 or starts and
   stops one; a few cents; raw frames in a temp folder or `--frames-dir`; `--limit N`;
   eval/reports/demo_gif_{ts}.json)
+- MCP server (Task 10): `uv run python -m mcp_server` (stdio; the tools calc_installment,
+  calc_savings_interest, check_limit and get_article from tools.TOOL_SPECS, search_documents
+  and answer_question; answer_question stops at DEMO_SPEND_CAP or after 30 questions per
+  process; logs on stderr; the Claude Desktop config is in the README, "MCP server")
 - Add new commands here when you create them.
 
-## Layout (phase 1, plus Tasks 8 and 9)
+## Layout (phase 1, plus Tasks 8–10)
 
 ```text
 data/        metadata.yaml, raw/ (original files, committed), tools/ (check_limit.yaml),
@@ -242,13 +279,18 @@ generation/  settings.py, llm.py (model factory, structured calls, tool turns, l
              (prices, ledger), query.py, prompts.py, answer.py, agent.py (the LangGraph agent),
              corrective.py (links and the graded follow-up), fakes.py (test model)
 tools/       __init__.py (TOOL_SPECS, run_tool), calc.py, limits.py, articles.py, __main__.py
+mcp_server/  server.py (the six MCP tools and the spend guard), __main__.py (stdio: the protocol
+             runs on private copies of fds 0 and 1, and fds 0 and 1 point at NUL and stderr; a
+             native module that queries the standard handles while the stdin read is pending
+             hung the server on Windows)
 guardrails/  references.py, citation_check.py, number_check.py
 eval/        testset/ (questions.jsonl v1, questions_v2.jsonl v2, questions_p2.jsonl p2,
              questions_v3.jsonl v3 held out, review CSVs), retrieval.py (also the test-set
              schema and the v3 guard), gate_calibration.py, answer_eval.py, ragas_eval.py,
              summary.py, answer_summary.py, reference_calc.py (expected results of calculation
              questions), testset_check.py, agent_metrics.py (the agent's metrics),
-             agent_decision.py (the Task 9 decision rule), reports/
+             agent_decision.py (the Task 9 decision rule), fix_decision.py (the Task 10 rule
+             and its replay), reports/
 app/         ui.py (Chainlit wiring), demo.py (starters, messages, spend guard, starter check);
              Chainlit files: .chainlit/config.toml, .chainlit/translations/vi.json,
              public/theme.json, chainlit.md

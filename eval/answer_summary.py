@@ -6,8 +6,10 @@ Usage:
     uv run python -m eval.answer_summary <answers report> <ragas report> --readme   # README
 
 --readme rewrites the README section of the report's test set (a level-3 heading):
-"Answer evaluation (test set v1)" or "(test set v2, held out)", between its markers (a v2 section
-is added after the v1 section the first time, with the held-out note). The RAGAS caveats are
+"Answer evaluation, one-pass pipeline (test set v1)" or "(test set v2, held out)", between its
+markers (a v2 section is added after the v1 section the first time, with the held-out note).
+These sections hold the one-pass (classic) pipeline's Task 7 runs, so --readme refuses an agent
+report; a report without a pipeline field predates the agent and is classic. The RAGAS caveats are
 printed next to the scores. --compare-with <answers> <ragas> adds a table comparing the run with
 another prompt's run on the same test set (prompt a2 against the chosen prompt on v2). When the
 RAGAS report scored another answers report (an earlier rescore, say), a generated note lists the
@@ -33,6 +35,9 @@ START = "<!-- answer-eval:start -->"
 END = "<!-- answer-eval:end -->"
 START_V2 = "<!-- answer-eval-v2:start -->"
 END_V2 = "<!-- answer-eval-v2:end -->"
+# These sections hold the one-pass pipeline's results (Task 7); since Task 9 the agent answers
+# by default, and its results on the development set have a README section of their own.
+PIPELINE_NAMES = {"classic": "one-pass pipeline", "agent": "agent"}
 
 
 def held_out(answers: dict[str, Any]) -> bool:
@@ -68,6 +73,11 @@ def _ratio(row: dict[str, Any]) -> str:
     return f"{row['n']}/{row['of']}"
 
 
+def pipeline_of(answers: dict[str, Any]) -> str:
+    """The report's pipeline: one without the field predates the agent, so it is classic."""
+    return answers["config"]["pipeline"].get("pipeline") or "classic"
+
+
 def setup_line(answers: dict[str, Any], ragas: dict[str, Any], names: tuple[str, str]) -> str:
     cfg = answers["config"]
     answer_model = cfg["models"]["answer"]
@@ -76,7 +86,8 @@ def setup_line(answers: dict[str, Any], ragas: dict[str, Any], names: tuple[str,
     tests = answers["testset"]["questions"]
     inside, outside = scope_counts(answers)
     return (
-        f"{answer_model['model']} (effort {answer_model.get('effort')}, prompts"
+        f"The {PIPELINE_NAMES[pipeline_of(answers)]}: {answer_model['model']} (effort"
+        f" {answer_model.get('effort')}, prompts"
         f" {prompts['query']}/{prompts['answer']}) on `{cfg['pipeline']['retrieval']}` top"
         f" {cfg['pipeline']['top_k']}, gate at a dense top-1 cosine of {gate}. {tests} verified"
         f" questions ({inside} in scope, {outside} out of scope); every question is answered with"
@@ -292,7 +303,7 @@ def readme_section(
     note = ragas_source_note(answers, ragas, names[0], scored)
     label = "test set v2, held out" if held_out(answers) else "test set v1"
     lines = [
-        f"### Answer evaluation ({label})",
+        f"### Answer evaluation, {PIPELINE_NAMES[pipeline_of(answers)]} ({label})",
         "",
         setup_line(answers, ragas, names),
         "",
@@ -359,6 +370,11 @@ def main(argv: list[str] | None = None) -> int:
         names = (args.compare_with[0].name, args.compare_with[1].name)
         compare = (other_answers, other_ragas, names)
     section = readme_section(answers, ragas, (args.answers.name, args.ragas.name), scored, compare)
+    if args.readme and pipeline_of(answers) != "classic":
+        raise SystemExit(
+            "--readme rewrites the one-pass pipeline's sections (Task 7); this report is the"
+            f" {pipeline_of(answers)}'s. Print its tables without --readme."
+        )
     if args.readme:
         if held_out(answers):
             update_readme(section, README_PATH, START_V2, END_V2, after=END)
