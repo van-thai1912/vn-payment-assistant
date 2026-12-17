@@ -32,9 +32,15 @@ from app.demo import (
     strip_external_links,
     welcome_text,
 )
+from eval.agent_metrics import (
+    appendix_second_hop,
+    calculation_metrics,
+    refusal_layer,
+    tool_call_metrics,
+)
 from eval.answer_eval import REPORTS_DIR, expected_answerability, norm_question
-from eval.retrieval import load_questions
-from generation.agent import AGENT_STAGES
+from eval.retrieval import DEV_TESTSETS, load_questions
+from generation.agent import AGENT_STAGES, DEFAULT_AGENT_VERSION
 from generation.answer import STAGES, AnswerOutput, AnswerPipeline, AnswerResult, Citation, Source
 from generation.fakes import FakeJSONChatModel
 from generation.query import QueryOutput
@@ -70,12 +76,19 @@ def test_the_pipeline_setting_defaults_to_the_agent():
 
 
 def test_every_starter_is_a_test_set_question_that_passed_every_check():
-    questions = {q["id"]: q for q in load_questions()}
+    questions = {q["id"]: q for path in DEV_TESTSETS for q in load_questions(path)}
     report = json.loads((REPORTS_DIR / STARTERS_REPORT).read_text(encoding="utf-8"))
-    assert report["checks_version"] == "c2" and len(report["questions"]) == 50
+    # the run of the agent the demo answers with: ag1 (Task 9's run, before version names; its
+    # prompt a3t has the hash ag1 keeps), checks c3, the 140 development questions
+    assert DEFAULT_AGENT_VERSION == "ag1"
+    config = report["config"]["pipeline"]
+    assert (config["pipeline"], config["answer_prompt"], config["prompt_hash"]) == (
+        "agent", "a3t", "913e60324806",
+    )  # fmt: skip
+    assert report["checks_version"] == "c3" and len(report["questions"]) == 140
     records = {r["id"]: r for r in report["questions"]}
-    types = ["lookup", "no_diacritics", "temporal", "partial", "out_of_scope"]
-    assert sorted(s.type for s in STARTERS) == sorted(types)
+    assert [s.id for s in STARTERS] == ["p2-08", "p2-12", "q23", "q30", "q49"]
+    run_day = report["timestamp"][:10]
     for starter in STARTERS:
         question = questions[starter.id]
         assert question["question"] == starter.question and question["type"] == starter.type
@@ -84,12 +97,21 @@ def test_every_starter_is_a_test_set_question_that_passed_every_check():
         assert record["checks"]["first"]["passed"] and record["checks"]["final"]["passed"]
         assert record["answerability"] == expected_answerability(starter.type)
         assert record["mode_predicted"] == question["mode"]
-        expected = "refused_by_model" if starter.type == "out_of_scope" else "answered"
-        assert record["status"] == expected  # passed on the first pass, no repair
+        if starter.type == "out_of_scope":
+            assert refusal_layer(record) in ("route", "model")
+        else:
+            assert record["status"] == "answered"  # passed on the first pass, no repair
+        if question.get("expected_tool"):  # p2-08 and p2-12: the right call and the right amount
+            assert tool_call_metrics([record], run_day)["tool_and_args_correct"] == 1
+            assert calculation_metrics([record])["correct"] == 1
         if starter.type == "no_diacritics":
             restored = norm_question(record["query"]["query"])
             assert restored == norm_question(question["question_accented"])
         assert starter.label and len(starter.label) <= 60
+    # q23's Phụ lục 02 gold came from an appendix link, not from retrieval
+    hop = appendix_second_hop([records["q23"]])["rows"]
+    assert hop == [{"id": "q23", "in_retrieved": False, "in_after_links": True, "in_final": True}]
+    assert [s.show_step for s in STARTERS] == [None, "tools", "correct", None, None]
 
 
 # --- welcome ----------------------------------------------------------------------------------
@@ -457,10 +479,10 @@ def test_run_starters_logs_each_stage(tiny_index, tmp_path):
     )
     lines: list[str] = []
     records = run_starters(pipeline, STARTERS[:2], log=lines.append)
-    assert [r["id"] for r in records] == ["seed-01", "q38"]
+    assert [r["id"] for r in records] == ["p2-08", "p2-12"]
     events = records[0]["events"]
     first_four = [(e["stage"], e["state"]) for e in events][:4]
     assert first_four == [("query", "start"), ("query", "end"), ("retrieve", "start"),
                           ("retrieve", "end")]  # fmt: skip
     assert events[3]["chunks"] > 0 and all(e["t_ms"] >= 0 for e in events)
-    assert any(line.startswith("[seed-01] ") and "retrieve end" in line for line in lines)
+    assert any(line.startswith("[p2-08] ") and "retrieve end" in line for line in lines)

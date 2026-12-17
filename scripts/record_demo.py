@@ -11,15 +11,15 @@ Usage:
   1000x700 in the light theme, so no browser is downloaded.
 - The run: wait for the welcome message and the starter buttons, then click the starters in their
   order (app.demo.STARTERS) and wait for each final message (its footer "câu k/30"). After an
-  answer, the starter's show_source opens in the side panel ([1] after seed-01) and its show_step
-  is expanded (the tool calls after the installment starter, the added passages after the
-  appendix starter).
+  answer, the starter's show_source opens in the side panel ([1] after p2-08) and its show_step
+  is expanded (the tool calls after the installment starter p2-12, the added passages after the
+  appendix starter q23).
 - The frames: a screenshot every --interval seconds while the page changes. A frame that differs
   little from the last kept one is dropped, and the time between kept frames is capped, so the
   waits are cut; each finished answer is held about --hold seconds.
 - The GIF: Pillow, one adaptive palette for every frame (no dithering, so the Vietnamese text stays
   sharp), optimized. Over --max-mb it retries with half the in-between frames, then without
-  DROPPABLE (q33).
+  DROPPABLE (q30).
 - Raw frames (PNG), frames.json, the page text and the server log go to --frames-dir (by default a
   new temp folder outside the repo). A report goes to eval/reports/demo_gif_{ts}.json.
 
@@ -55,7 +55,7 @@ HOST = "127.0.0.1"
 PORT = 8000
 URL = f"http://localhost:{PORT}"
 VIEWPORT = {"width": 1000, "height": 700}
-DROPPABLE = ("q33",)  # left out first when the GIF is over budget
+DROPPABLE = ("q30",)  # left out first when the GIF is over budget
 OUT_PATH = ROOT / "docs" / "demo.gif"
 REPORTS_DIR = ROOT / "eval" / "reports"
 SERVER_START_S = 300  # bge-m3 can take two minutes to load on a busy laptop

@@ -53,10 +53,14 @@ from retrieval.runtime import ROOT, git_info, memory_mb, now_vn, stamp
 APP_NAME = "Trợ lý pháp lý thanh toán số"
 QUESTIONS_PER_SESSION = 30
 REPORTS_DIR = ROOT / "eval" / "reports"
-# The full v1 run of the default answer prompt (a3, check rules c2) that the starters passed.
-# q33 replaced q30 there (Task 7): q30 needed a repair in that run, q33 was the next temporal
-# question to pass every check on the first pass.
-STARTERS_REPORT = "answers_20261214-204619.json"
+# The run of the agent the demo answers with (ag1, generation.agent.DEFAULT_AGENT_VERSION) on the
+# development set: Task 9's full run, checks c3. Task 10 picked the starters there by a rule:
+# p2-08 (typed without diacritics: the restored query, a check_limit call and the Điều 26
+# citation); the first accented installment question that passes every check on the first pass
+# with a right tool call (p2-12); the first question whose Phụ lục 02/04 gold came from an
+# appendix link, answered full on the first pass (q23); the first temporal question that passes
+# (q30); and q49, refused.
+STARTERS_REPORT = "answers_20261217-113029.json"
 MAX_PROBLEMS_SHOWN = 5
 
 # The mode setting: label -> value; the value's mode for the pipeline (None = the query step's).
@@ -128,31 +132,35 @@ class Starter:
 
 STARTERS = (
     Starter(
-        "seed-01",
-        "lookup",
-        "Hạn mức ví điện tử mỗi tháng",
-        "Một tháng mình được chuyển tiền và thanh toán qua ví điện tử tối đa bao nhiêu?",
+        "p2-08",
+        "no_diacritics",
+        "Gõ không dấu: chuyển thêm có vượt hạn mức?",
+        "thang nay chuyen qua vi 88tr roi, chuyen them 15tr nua co bi vuot han muc ko",
         show_source="[1]",
     ),
     Starter(
-        "q38",
-        "no_diacritics",
-        "Gõ không dấu: chuyển sang tài khoản người khác",
-        "vdt co dc ck sang tk ngan hang cua nguoi khac ko",
+        "p2-12",
+        "calculation",
+        "Tính trả góp: kỳ đầu và tổng tiền lãi",
+        "Ngân hàng cho vay 48 triệu, 12 kỳ, mỗi kỳ trả 4 triệu tiền gốc cộng lãi 0,9%/tháng trên"
+        " số còn nợ. Kỳ đầu tiên phải đóng bao nhiêu và tổng lãi là bao nhiêu?",
+        show_step="tools",
     ),
     Starter(
-        "q33",
+        "q23",
+        "multi_hop",
+        "Chuyển 20 triệu: loại giao dịch và cách xác thực",
+        "Mình chuyển 20 triệu từ tài khoản của mình sang tài khoản của người khác ở ngân hàng khác"
+        " qua app, thì giao dịch này bị xếp vào loại nào và ngân hàng phải xác thực mình bằng cách"
+        " gì?",
+        show_step="correct",
+    ),
+    Starter(
+        "q30",
         "temporal",
-        "Nghị định 52/2024 đã được sửa đổi chưa?",
-        "Nghị định 52/2024 về thanh toán không dùng tiền mặt đã có văn bản nào sửa đổi chưa? Nếu có"
-        " thì khi nào bắt đầu áp dụng?",
-    ),
-    Starter(
-        "q41",
-        "partial",
-        "Phí rút tiền từ ví về ngân hàng",
-        "Rút tiền từ ví điện tử về tài khoản ngân hàng thì mất phí bao nhiêu? Luật có quy định mức"
-        " phí cụ thể không?",
+        "Mở ví bằng CMND cũ: trước đây và bây giờ",
+        "Hồi trước mở ví điện tử thì dùng chứng minh nhân dân cũ được không? Bây giờ người Việt Nam"
+        " cần giấy tờ tùy thân gì để mở ví?",
     ),
     Starter(
         "q49",

@@ -82,7 +82,7 @@ def test_the_gif_keeps_every_frame_and_its_time():
 
 def test_an_oversized_gif_falls_back_to_fewer_frames():
     frames = []
-    for segment in ("seed-01", "q33", "q41", "q49"):
+    for segment in ("p2-08", "q30", "q23", "q49"):
         frames += [Frame(page(12, seed=i * 7 + len(segment)), 200, segment) for i in range(6)]
         frames.append(Frame(page(14, seed=99 + len(frames)), 3000, segment, True))
     full = len(encode_gif(frames))
