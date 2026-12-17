@@ -36,7 +36,9 @@ ag2 (Task 10) has the three fixes of the Task 9 report, section 9.1: the links f
 rows only for a card question and keep one of the six slots for the follow-up (generation.
 corrective), the answer prompt is a4t (a missing answer is "not found in the passages", naming
 what is missing) and the tool results are rendered as r2 (with the values the model used to
-work out itself). DEFAULT_AGENT_VERSION is the one the CLI, the evaluations and the demo use.
+work out itself). ag3 (Task 10's second run) is ag2 with Task 9's answer prompt a3t, since a4t
+raised the partial labels. DEFAULT_AGENT_VERSION is the one the CLI, the evaluations and the
+demo use.
 """
 
 from __future__ import annotations
@@ -117,9 +119,12 @@ class AgentVersion:
 
 
 # ag1: Task 9's agent, as measured then. ag2: the three Task 10 fixes (Task 9 report, 9.1).
+# ag3: Task 10's second run, ag2 without its answer prompt (a4t raised the partial labels): the
+# links that fit, the reserved slot and tool results r2, with Task 9's prompt a3t.
 AGENT_VERSIONS = {
     "ag1": AgentVersion("ag1", "all", False, AGENT_ANSWER_PROMPT_VERSION, "r1"),
     "ag2": AgentVersion("ag2", "fit", True, AGENT_ANSWER_PROMPT_V2, "r2"),
+    "ag3": AgentVersion("ag3", "fit", True, AGENT_ANSWER_PROMPT_VERSION, "r2"),
 }
 DEFAULT_AGENT_VERSION = "ag1"
 

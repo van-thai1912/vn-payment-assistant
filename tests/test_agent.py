@@ -246,6 +246,12 @@ def test_agent_versions_fix_their_switches(make_agent):
     assert s2["agent_switches"] == {"name": "ag2", "links": "fit", "followup_slot": True,
                                     "answer_prompt": "a4t", "tool_results": "r2"}  # fmt: skip
     assert AGENT_VERSIONS["ag1"].answer_prompt == AGENT_ANSWER_PROMPT_VERSION
+    # ag3: ag2 with Task 9's prompt a3t, the same prompt hash as ag1's
+    ag3, _ = make_agent(understood(LIMIT_Q), version="ag3")
+    s3 = ag3.settings()
+    assert (s3["agent_version"], s3["answer_prompt"], s3["tool_results"]) == ("ag3", "a3t", "r2")
+    assert (s3["corrective"]["links"], s3["corrective"]["followup_slots"]) == ("fit", 1)
+    assert s3["prompt_hash"] == s1["prompt_hash"] != s2["prompt_hash"]
     with pytest.raises(ValueError):
         make_agent(understood(LIMIT_Q), version="ag9")
 

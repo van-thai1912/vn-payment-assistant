@@ -6,10 +6,12 @@
 - tool-call accuracy: the first tool call the agent ran, against expected_tool and expected_args.
   Numbers compare as Decimal(str(value)) (18 equals 18.0); an as_of equal to the run's day counts
   as absent, since the tool's default is today;
-- calculation correctness: the expected_result's main number(s) found in the answer as an amount
-  of money (eval.reference_calc.headline_amounts: the first payment of a loan, the interest of a
-  deposit, the limit and the amount left of a wallet limit), read with the number check's own
-  extraction;
+- calculation correctness: the amount(s) the question asks for, found in the answer as an amount
+  of money, read with the number check's own extraction. Since Task 10 (CALCULATION_METRIC
+  "asked") the amount is read from the question's wording (asked_quantities: the first payment,
+  the interest or the total); a question it cannot read, and a limit check, keep Task 9's
+  eval.reference_calc.headline_amounts (the first payment of a loan, the interest of a deposit,
+  the limit and the amount left of a wallet limit);
 - context recall of the gold units at three points: the retrieved chunks (top 8), after the link
   following, and after the graded follow-up (the final context), overall and on the questions
   where each step added blocks; and the Phụ lục 02/04 gold (the appendix second hop);
@@ -25,6 +27,7 @@ decision script (eval.agent_decision) can compare the two pipelines with the sam
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 from collections.abc import Sequence
 from decimal import Decimal, InvalidOperation
@@ -33,6 +36,7 @@ from typing import Any
 from eval.metrics import percentile
 from eval.reference_calc import headline_amounts
 from guardrails.number_check import extract_numbers
+from retrieval.text_norm import fold_tones, nfc
 
 ROUTES = ("documents", "calculation", "out_of_scope")
 LAYERS = ("route", "gate", "model")
@@ -140,12 +144,75 @@ def answer_amounts(text: str) -> list[float]:
     return [m.value for m in extract_numbers(text or "") if m.kind == "money"]
 
 
+# What a loan or deposit question asks for, read from its own wording (Task 10). Each "bao nhiêu"
+# is read on its own: "bao nhiêu (tiền) lãi" asks for the interest; otherwise the words before it,
+# back to the previous punctuation or "bao nhiêu", name the amount by the first cue that matches,
+# in this order: "cả gốc lẫn lãi" (the total), "lãi" but not "lãi suất" (the interest), "tổng
+# cộng" (the total), "kỳ đầu", "mỗi tháng", "một tháng" and the like (the first payment). A question
+# none of them reads, and every limit check (it asks whether an amount fits), keeps
+# eval.reference_calc.headline_amounts.
+CALCULATION_METRIC = "asked"  # Task 9 used "headline": the first payment, or the interest
+ASKED_FIELDS = {
+    "calc_installment": {
+        "first": "first_payment",
+        "interest": "total_interest",
+        "total": "total_payment",
+    },
+    "calc_savings_interest": {"interest": "interest", "total": "total_at_maturity"},
+}
+_HOW_MUCH = re.compile(r"bao nhiêu")
+# Everything up to the last clause break; a "." or "," between digits (15.000.000, 9,6%) is none.
+_CLAUSE_START = re.compile(r".*(?:[?!;:]|(?<!\d)[.,]|[.,](?!\d))", re.DOTALL)
+_INTEREST_AFTER = re.compile(r"\s*(tiền\s+)?lãi\b(?!\s+suất)")
+_ASKED_CUES = (
+    ("total", re.compile(r"(cả|gồm)\s+gốc\s+(lẫn|và)\s+lãi|gốc\s+lẫn\s+lãi")),
+    ("interest", re.compile(r"\blãi\b(?!\s+suất)")),
+    ("total", re.compile(r"tổng cộng|tổng số tiền")),
+    (
+        "first",
+        re.compile(
+            r"\b(kỳ|kì|tháng) đầu|\bmỗi (tháng|kỳ|kì)|\bmột (tháng|kỳ|kì)\b|\bh[ằà]ng tháng"
+        ),
+    ),
+)
+
+
+def asked_quantities(question: str) -> list[str]:
+    """The amounts a question asks for, in its order: "first", "interest" or "total"."""
+    text = fold_tones(nfc(question).lower())
+    asked: list[str] = []
+    start = 0
+    for m in _HOW_MUCH.finditer(text):
+        before = _CLAUSE_START.sub("", text[start : m.start()])
+        start = m.end()
+        if _INTEREST_AFTER.match(text, m.end()):
+            kind = "interest"
+        else:
+            kind = next((k for k, cue in _ASKED_CUES if cue.search(before)), None)
+        if kind and kind not in asked:
+            asked.append(kind)
+    return asked
+
+
+def asked_amounts(record: dict[str, Any]) -> list[int]:
+    """The expected_result amounts a calculation question asks for (CALCULATION_METRIC). The
+    wording is the accented question (question_accented for a question typed without
+    diacritics)."""
+    tool, result = record["expected_tool"], record["expected_result"]
+    fields = ASKED_FIELDS.get(tool, {})
+    question = record.get("question_accented") or record.get("question") or ""
+    asked = [kind for kind in asked_quantities(question) if kind in fields]
+    if not asked:
+        return headline_amounts(tool, result)
+    return [result[fields[kind]] for kind in asked]
+
+
 def calculation_metrics(records: Sequence[dict[str, Any]]) -> dict[str, Any]:
     rows = []
     for r in records:
         if not r.get("expected_tool") or not r.get("expected_result"):
             continue
-        wanted = headline_amounts(r["expected_tool"], r["expected_result"])
+        wanted = asked_amounts(r)
         found = answer_amounts(r.get("answer") or "")
         hits = [a for a in wanted if any(abs(m - a) < 0.5 for m in found)]
         rows.append(
@@ -159,6 +226,7 @@ def calculation_metrics(records: Sequence[dict[str, Any]]) -> dict[str, Any]:
         )
     correct = [row["id"] for row in rows if row["correct"]]
     return {
+        "metric": CALCULATION_METRIC,
         "questions": len(rows),
         "correct": len(correct),
         "rate": _rate(len(correct), len(rows)),

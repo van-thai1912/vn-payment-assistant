@@ -8,8 +8,10 @@ import pytest
 
 from eval.agent_decision import records_of
 from eval.fix_decision import (
+    RULES,
     absence_claims,
     calculation_repairs,
+    fixes_of,
     judge,
     link_ids,
     needs_repair,
@@ -43,9 +45,9 @@ def by_id(records):
     return {r["id"]: r for r in records}
 
 
-def fixed(prev):
+def fixed(prev, claims_go=True):
     """Task 9's records as if every fix worked: p2-52 answered, two calculation answers that
-    needed a repair passed on the first pass, and the unmarked absence claims gone."""
+    needed a repair passed on the first pass, and (claims_go) the unmarked absence claims gone."""
     new = copy.deepcopy(prev)
     rows = by_id(new)
     p2_52 = rows["p2-52"]
@@ -53,7 +55,7 @@ def fixed(prev):
     p2_52["checks"]["final"]["passed"] = True
     for qid in ("p2-09", "p2-10"):
         rows[qid]["checks"]["first"]["passed"] = True
-    for claim in absence_claims(new):  # only the claim sentences go; the rest of each answer stays
+    for claim in absence_claims(new) if claims_go else []:  # only the claim sentences go
         rows[claim["id"]]["answer"] = rows[claim["id"]]["answer"].replace(claim["sentence"], "")
     return new
 
@@ -121,7 +123,10 @@ def test_task9_against_itself_fails_c_d_e_and_reverts_each_fix(runs):
     assert cond["E_absence_claims_halved"]["at_most"] == 21
     assert not cond["E_absence_claims_halved"]["holds"]
     assert set(result["revert"]) == {"1a_links", "1b_refusal_prompt", "1c_tool_results"}
-    assert result["ship"] is None and result["stop"] is None
+    assert result["ship"] == "ag1" and result["stop"] is None  # every fix reverted: ag1 stays
+    assert result["decision"].endswith(
+        "ag2 does not ship and the default stays ag1, Task 9's agent"
+    )
     assert all(result["task9_criteria_recomputed"][k] for k in result["task9_criteria_recomputed"]
                if not k.startswith("8"))  # fmt: skip
 
@@ -180,6 +185,37 @@ def test_new_over_hedging_on_calculations_reverts_the_tool_results(runs):
     result = judge(classic, prev, new, DAY, DAY)
     assert result["turned_by"]["3"] == dict.fromkeys(ids, "1c_tool_results")
     assert list(result["revert"]) == ["1c_tool_results"]
+
+
+def test_each_version_carries_the_fixes_whose_switches_differ_from_ag1():
+    assert fixes_of("ag1") == ()
+    assert fixes_of("ag2") == ("1a_links", "1b_refusal_prompt", "1c_tool_results")
+    assert fixes_of("ag3") == ("1a_links", "1c_tool_results")  # ag2 without a4t
+    assert RULES == {"ag2": "per_fix", "ag3": "all_or_nothing"}
+
+
+def test_the_second_run_leaves_e_out_and_ships_ag3_when_everything_holds(runs):
+    classic, prev = runs
+    result = judge(classic, prev, fixed(prev, claims_go=False), DAY, DAY, version="ag3")
+    assert result["fixes_judged"] == ["1a_links", "1c_tool_results"]
+    assert "E_absence_claims_halved" not in result["conditions"]
+    assert "E_absence_claims_halved" in result["left_out"]
+    assert result["reported_only"]["E_absence_claims"]["ag3"] == 42  # a3t keeps them: reported
+    assert all(c["holds"] for c in result["conditions"].values()), result["conditions"]
+    row = result["conditions"]["B_against_task9_agent"]["by_criterion"]["1"][0]
+    assert set(row) == {"name", "ag3", "task9_agent", "holds"}
+    assert result["ship"] == "ag3" and result["revert"] == {}
+
+
+def test_the_second_run_keeps_ag1_when_any_condition_fails(runs):
+    classic, prev = runs
+    new = fixed(prev, claims_go=False)
+    over_hedge(by_id(new), plain_full(new, 3))  # 22 + 3 > 23: B fails on plain questions only
+    result = judge(classic, prev, new, DAY, DAY, version="ag3")
+    assert not result["conditions"]["B_against_task9_agent"]["holds"]
+    assert result["ship"] == "ag1"
+    assert result["decision"] == ("B_against_task9_agent failed: ag3 does not ship and the default"
+                                  " stays ag1, Task 9's agent")  # fmt: skip
 
 
 def test_new_over_hedging_where_the_links_changed_reverts_the_links(runs):

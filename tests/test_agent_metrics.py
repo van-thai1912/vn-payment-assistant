@@ -71,6 +71,78 @@ def test_tool_calls_and_calculation_correctness():
     assert tools["tool_and_args_correct"] == 1 and tools["no_call"] == ["q"]
     calc = agent_metrics.calculation_metrics([good, rounded])
     assert calc["correct"] == 1 and calc["missed"][0]["id"] == "q"
+    assert calc["metric"] == agent_metrics.CALCULATION_METRIC == "asked"
+
+
+@pytest.mark.parametrize(
+    ("question", "asked"),
+    [
+        # the setup's "mỗi tháng" is not the question; "bao nhiêu tiền lãi" is
+        ("Vay 60 triệu, mỗi tháng trả 5 triệu gốc cộng lãi 9,6%/năm trên số còn nợ. Tổng cộng phải"
+         " trả bao nhiêu tiền lãi?", ["interest"]),
+        ("Kỳ đầu tiên phải đóng bao nhiêu và tổng lãi là bao nhiêu?", ["first", "interest"]),
+        ("Hết tháng rút ra được cả gốc lẫn lãi bao nhiêu?", ["total"]),
+        ("Rút ra lúc đáo hạn thì cầm về tổng cộng bao nhiêu?", ["total"]),
+        ("Sau 2 năm riêng tiền lãi được bao nhiêu?", ["interest"]),
+        ("Lãi suất 1,5% một tháng, mình vay 20 triệu. Mỗi kỳ trả bao nhiêu?", ["first"]),
+        ("Với lãi suất 12% thì một tháng phải đóng bao nhiêu?", ["first"]),  # not "lãi suất"
+        ("mua xe trả góp 12 triệu, mỗi tháng trả 2 triệu gốc, kỳ đầu đóng bao nhiêu tiền",
+         ["first"]),
+        ("Chuyển thêm 15 triệu nữa có bị vượt hạn mức không?", []),
+        ("Khoản vay này bao nhiêu?", []),
+    ],
+)  # fmt: skip
+def test_the_asked_amount_is_read_from_the_question(question, asked):
+    assert agent_metrics.asked_quantities(question) == asked
+
+
+def test_the_calculation_metric_checks_the_amount_the_question_asks_for():
+    loan = {"first_payment": 5_480_000, "last_payment": 5_040_000, "total_interest": 3_120_000,
+            "total_payment": 63_120_000}  # fmt: skip
+    q = "Vay 60 triệu, mỗi tháng trả 5 triệu gốc. Tổng cộng phải trả bao nhiêu tiền lãi?"
+    asks_interest = record(
+        "i", "calculation", question=q, expected_tool="calc_installment", expected_result=loan,
+        answer="Tổng tiền lãi là 3.120.000 đồng.",
+    )  # fmt: skip
+    first_only = {**asks_interest, "id": "f", "answer": "Tháng đầu trả 5.480.000 đồng."}
+    calc = agent_metrics.calculation_metrics([asks_interest, first_only])
+    assert calc["correct"] == 1 and [m["id"] for m in calc["missed"]] == ["f"]
+    assert calc["missed"][0]["main_numbers"] == [3_120_000]
+    # typed without diacritics: the accented wording is read; a deposit has no "first" amount
+    typed = record("t", "no_diacritics", question="ky dau dong bao nhieu tien",
+                   question_accented="kỳ đầu đóng bao nhiêu tiền",
+                   expected_tool="calc_installment", expected_result=loan)  # fmt: skip
+    assert agent_metrics.asked_amounts(typed) == [5_480_000]
+    deposit = record(
+        "d", "calculation", question="Mỗi tháng được bao nhiêu?",
+        expected_tool="calc_savings_interest",
+        expected_result={"interest": 352_500, "total_at_maturity": 30_352_500},
+    )  # fmt: skip
+    assert agent_metrics.asked_amounts(deposit) == [352_500]  # headline: the interest
+    limit = record(
+        "l", "calculation", question="Chuyển thêm có vượt hạn mức không?",
+        expected_tool="check_limit",
+        expected_result={"limit": 100_000_000, "remaining": 12_000_000, "fits": False},
+    )  # fmt: skip
+    assert agent_metrics.asked_amounts(limit) == [100_000_000, 12_000_000]
+
+
+def test_the_development_questions_are_read_as_asked():
+    """The 20 calculation questions of the development set: five ask for another amount than
+    Task 9's headline (the first payment of a loan, the interest of a deposit)."""
+    from eval.reference_calc import headline_amounts
+    from eval.retrieval import DEV_TESTSETS, load_questions
+
+    calc = [q for path in DEV_TESTSETS for q in load_questions(path) if q.get("expected_tool")]
+    assert len(calc) == 20
+    differ = {
+        q["id"]: agent_metrics.asked_quantities(q.get("question_accented") or q["question"])
+        for q in calc
+        if agent_metrics.asked_amounts(q) != headline_amounts(q["expected_tool"],
+                                                             q["expected_result"])
+    }  # fmt: skip
+    assert differ == {"p2-10": ["interest"], "p2-12": ["first", "interest"],
+                      "p2-14": ["interest"], "p2-19": ["total"], "p2-20": ["total"]}  # fmt: skip
 
 
 def test_recall_at_each_stage_and_the_appendix_hop():

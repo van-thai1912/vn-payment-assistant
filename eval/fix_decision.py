@@ -40,6 +40,13 @@ and E; 1c for criterion 1 and D. When criterion 3, 4 or 5 fails, the questions t
 the fix instead: a calculation-route question 1c, a question whose links differ from Task 9's 1a,
 any other 1b. A failure of criterion 6 is a bug (the routes come from the cache): it stops.
 Output: eval/reports/fix_decision_{timestamp}.json and a printed summary.
+
+The second run (ag3, approved after ag2's run reverted all three fixes): ag2 without a4t, so it
+carries 1a and 1c only (fixes_of: the switches that differ from ag1's). Conditions on a fix a
+version does not carry are left out (E for ag3); the thresholds are the same. ag3 ships only if
+every condition it is judged on holds; otherwise the default stays ag1 (RULES). Criterion 1 uses
+eval.agent_metrics' calculation metric "asked" since then: the amount the question's wording asks
+for, not always the first payment or the interest; ag1 and ag2 were rescored with it offline.
 """
 
 from __future__ import annotations
@@ -53,13 +60,23 @@ from pathlib import Path
 from typing import Any
 
 from eval.agent_decision import decide, over_hedged, records_of, refused
-from eval.agent_metrics import appendix_second_hop, cost_latency, recall_metrics, refusal_layer
+from eval.agent_metrics import (
+    CALCULATION_METRIC,
+    appendix_second_hop,
+    cost_latency,
+    recall_metrics,
+    refusal_layer,
+)
 from retrieval.runtime import ROOT, git_info, now_vn, stamp
 from retrieval.text_norm import nfc, remove_diacritics
 
 REPORTS_DIR = ROOT / "eval" / "reports"
 TARGET = "p2-52"  # the in-scope question Task 9's agent refused (report 9.1.1)
 FIXES = ("1a_links", "1b_refusal_prompt", "1c_tool_results")
+# ag2: each failed fix is reverted (the plan's rule). ag3: the second run ships only if every
+# condition it is judged on holds, else the default stays ag1 (agreed before that run).
+RULES = {"ag2": "per_fix", "ag3": "all_or_nothing"}
+BASELINE_VERSION = "ag1"
 MODEL_WRITTEN = ("answered", "repaired", "failed_checks", "refused_by_model")
 LINK_SOURCES = ("appendix_link", "reference_link")
 # E: a document, the law or a regulation as the subject of a negated "regulate/mention/state".
@@ -142,6 +159,19 @@ def link_ids(record: dict[str, Any]) -> list[str]:
     """The blocks the links added (appendix and reference links), in order."""
     added = (record.get("corrective") or {}).get("added") or []
     return [b["chunk_id"] for b in added if b.get("source") in LINK_SOURCES]
+
+
+def fixes_of(version: str) -> tuple[str, ...]:
+    """The fixes an agent version carries: its switches that differ from ag1's."""
+    from generation.agent import AGENT_VERSIONS  # here: it loads the agent's dependencies
+
+    v, base = AGENT_VERSIONS[version], AGENT_VERSIONS[BASELINE_VERSION]
+    carried = {
+        "1a_links": (v.links, v.followup_slot) != (base.links, base.followup_slot),
+        "1b_refusal_prompt": v.answer_prompt != base.answer_prompt,
+        "1c_tool_results": v.tool_results != base.tool_results,
+    }
+    return tuple(fix for fix in FIXES if carried[fix])
 
 
 # --- replay -----------------------------------------------------------------------------------
@@ -364,12 +394,16 @@ def judge(
     new: Sequence[dict[str, Any]],
     prev_day: str | None,
     new_day: str | None,
+    version: str = "ag2",
 ) -> dict[str, Any]:
-    """Conditions A-E and the fixes to revert (module docstring)."""
+    """Conditions A-E on the fixes `version` carries, and the decision by its rule (RULES; the
+    module docstring)."""
+    carried, mode = fixes_of(version), RULES[version]
     a_new = decide(classic, new, new_day, followup_on=True)
     a_prev = decide(classic, prev, prev_day, followup_on=True)
     cn, cp = a_new["criteria"], a_prev["criteria"]
     conditions: dict[str, Any] = {}
+    left_out: dict[str, str] = {}
 
     criteria_a = {k: v["holds"] for k, v in cn.items() if not k.startswith("8")}
     conditions["A_task9_criteria_against_classic"] = {
@@ -378,7 +412,7 @@ def judge(
     }
 
     def row(name: str, value: Any, baseline: Any, holds: bool) -> dict[str, Any]:
-        return {"name": name, "ag2": value, "task9_agent": baseline, "holds": holds}
+        return {"name": name, version: value, "task9_agent": baseline, "holds": holds}
 
     links_new, links_prev = stage_recall(new, "links"), stage_recall(prev, "links")
     final_new, final_prev = stage_recall(new, "final"), stage_recall(prev, "final")
@@ -431,31 +465,44 @@ def judge(
     conditions["B_against_task9_agent"] = {
         "by_criterion": b,
         "criterion_7_reported": {
-            "ag2_cost_without_query_usd": cost_n["cost_per_question_without_query_usd"],
+            f"{version}_cost_without_query_usd": cost_n["cost_per_question_without_query_usd"],
             "task9_cost_without_query_usd": cost_p["cost_per_question_without_query_usd"],
-            "ag2_p50_minus_query_ms": cost_n["latency_ms"]["total_minus_query"]["p50"],
+            f"{version}_p50_minus_query_ms": cost_n["latency_ms"]["total_minus_query"]["p50"],
             "task9_p50_minus_query_ms": cost_p["latency_ms"]["total_minus_query"]["p50"],
         },
         "holds": all(x["holds"] for rows in b.values() for x in rows),
     }
-    target = next((r for r in new if r["id"] == TARGET), None)
-    layer = refusal_layer(target) if target is not None else "missing"
-    conditions["C_p2_52_not_refused"] = {"layer": layer, "holds": target is not None and not layer}
-    rep_n, rep_p = calculation_repairs(new), calculation_repairs(prev)
-    conditions["D_fewer_calculation_repairs"] = {
-        "ag2": rep_n,
-        "task9_agent": rep_p,
-        "holds": len(rep_n) < len(rep_p),
-    }
+    if "1a_links" in carried:
+        target = next((r for r in new if r["id"] == TARGET), None)
+        layer = refusal_layer(target) if target is not None else "missing"
+        conditions["C_p2_52_not_refused"] = {
+            "layer": layer,
+            "holds": target is not None and not layer,
+        }
+    else:
+        left_out["C_p2_52_not_refused"] = "the version does not carry 1a"
+    if "1c_tool_results" in carried:
+        rep_n, rep_p = calculation_repairs(new), calculation_repairs(prev)
+        conditions["D_fewer_calculation_repairs"] = {
+            version: rep_n,
+            "task9_agent": rep_p,
+            "holds": len(rep_n) < len(rep_p),
+        }
+    else:
+        left_out["D_fewer_calculation_repairs"] = "the version does not carry 1c"
     claims_n, claims_p = absence_claims(new), absence_claims(prev)
-    conditions["E_absence_claims_halved"] = {
-        "ag2": len(claims_n),
+    claims = {
+        version: len(claims_n),
         "task9_agent": len(claims_p),
         "at_most": len(claims_p) // 2,
         "holds": len(claims_n) <= len(claims_p) // 2,
-        "sentences_ag2": claims_n,
+        f"sentences_{version}": claims_n,
         "sentences_task9_agent": claims_p,
     }
+    if "1b_refusal_prompt" in carried:
+        conditions["E_absence_claims_halved"] = claims
+    else:
+        left_out["E_absence_claims_halved"] = "the version keeps a3t; reported, not judged"
 
     by_prev = {r["id"]: r for r in prev}
     by_new = {r["id"]: r for r in new}
@@ -464,19 +511,18 @@ def judge(
     def failed(key: str) -> bool:
         return not criteria_a.get(key, True) or not all(x["holds"] for x in b.get(key[0], []))
 
+    def holds(name: str) -> bool:
+        return conditions.get(name, {"holds": True})["holds"]
+
     keys = {k[0]: k for k in criteria_a}
     stop = None
     if failed(keys["6"]):
         stop = "criterion 6 failed: the routes come from the query cache, so this is a bug"
-    if failed(keys["1"]) or not conditions["D_fewer_calculation_repairs"]["holds"]:
+    if failed(keys["1"]) or not holds("D_fewer_calculation_repairs"):
         revert["1c_tool_results"].append("criterion 1 or D")
-    if (
-        failed(keys["2"])
-        or not criteria_a[keys["7"]]
-        or not conditions["C_p2_52_not_refused"]["holds"]
-    ):
+    if failed(keys["2"]) or not criteria_a[keys["7"]] or not holds("C_p2_52_not_refused"):
         revert["1a_links"].append("criterion 2, 7 or C")
-    if not conditions["E_absence_claims_halved"]["holds"]:
+    if not holds("E_absence_claims_halved"):
         revert["1b_refusal_prompt"].append("E")
     turned_by: dict[str, Any] = {}
     for c in ("3", "4", "5"):
@@ -486,22 +532,39 @@ def judge(
             turned_by[c] = areas
             for fix in set(areas.values()) or {"1b_refusal_prompt"}:
                 revert[fix].append(f"criterion {c}")
-    reverted = [fix for fix, why in revert.items() if why]
+    failing = [name for name, cond in conditions.items() if not cond["holds"]]
+    if mode == "all_or_nothing":
+        reverted = list(carried) if failing else []
+    else:
+        reverted = [fix for fix, why in revert.items() if why]
+    if stop:
+        ship, decision = None, stop
+    elif not reverted:
+        ship, decision = version, f"every condition holds: {version} becomes the default"
+    elif mode == "all_or_nothing" or set(reverted) >= set(carried):
+        ship = BASELINE_VERSION
+        decision = (
+            ", ".join(failing) + f" failed: {version} does not ship and the default stays "
+            f"{BASELINE_VERSION}, Task 9's agent"
+        )
+    else:
+        ship = None
+        decision = (
+            "revert " + ", ".join(reverted) + f": the default becomes {version} without them "
+            "(no second run unless approved)"
+        )
     return {
+        "version": version,
+        "rule_mode": mode,
+        "fixes_judged": list(carried),
         "conditions": conditions,
+        "left_out": left_out,
+        "reported_only": {} if "1b_refusal_prompt" in carried else {"E_absence_claims": claims},
         "turned_by": turned_by,
         "revert": {fix: why for fix, why in revert.items() if why},
         "stop": stop,
-        "ship": "ag2" if not reverted and stop is None else None,
-        "decision": (
-            stop
-            or (
-                "every condition holds: ag2 becomes the default"
-                if not reverted
-                else "revert " + ", ".join(reverted) + ": the default becomes ag3 = ag2 without "
-                "them (no second run unless approved)"
-            )
-        ),  # fmt: skip
+        "ship": ship,
+        "decision": decision,
         "task9_criteria_recomputed": {k: v["holds"] for k, v in cp.items()},
     }
 
@@ -554,20 +617,30 @@ def main(argv: list[str] | None = None) -> int:
     classic_reports = [load(p) for p in args.classic]
     previous, agent = load(args.previous), load(args.agent)
     version = agent["config"]["pipeline"].get("agent_version")
-    if version != "ag2":
-        raise SystemExit(f"--agent must be an ag2 run, not {version!r}")
+    if version not in RULES:
+        raise SystemExit(f"--agent must be a run of {', '.join(RULES)}, not {version!r}")
     result = judge(
         records_of(classic_reports),
         previous["questions"],
         agent["questions"],
         previous["timestamp"][:10],
         agent["timestamp"][:10],
+        version=version,
     )
+    rule = (
+        "fixed in the Task 10 plan before the dry run, with your two amendments (recall after "
+        "the links; the final context may lose one gold unit)"
+    )
+    if RULES[version] == "all_or_nothing":
+        rule += (
+            "; for the second run, agreed before it: the conditions on the fixes it carries, the "
+            "same thresholds, and it ships only if every one holds, else ag1 stays"
+        )
     out = {
         "experiment": "fix_decision",
         **base,
-        "rule": "fixed in the Task 10 plan before the dry run, with your two amendments (recall "
-        "after the links; the final context may lose one gold unit) (see this module's docstring)",
+        "rule": rule + " (see this module's docstring)",
+        "calculation_metric": CALCULATION_METRIC,
         "inputs": {
             "classic": [p.name for p in args.classic],
             "previous": args.previous.name,
@@ -576,12 +649,16 @@ def main(argv: list[str] | None = None) -> int:
         **result,
     }
     path = _write(out, "fix_decision", args.reports_dir)
+    print(f"{version}: fixes judged {result['fixes_judged']}, rule {result['rule_mode']}"
+          f", calculation metric {CALCULATION_METRIC!r}")  # fmt: skip
     for name, cond in result["conditions"].items():
         print(f"{name:<36} holds={cond['holds']}")
+    for name, why in result["left_out"].items():
+        print(f"{name:<36} left out: {why}")
     for key, rows in result["conditions"]["B_against_task9_agent"]["by_criterion"].items():
         for row in rows:
-            print(f"  B{key} {row['name']:<40} ag2={row['ag2']} task9={row['task9_agent']}"
-                  f" holds={row['holds']}")  # fmt: skip
+            print(f"  B{key} {row['name']:<40} {version}={row[version]}"
+                  f" task9={row['task9_agent']} holds={row['holds']}")  # fmt: skip
     print(f"revert: {result['revert'] or 'nothing'}")
     print(f"decision: {result['decision']}")
     print(f"report: {path}")
