@@ -1,7 +1,9 @@
 """The demo's logic without Chainlit: app/ui.py only wires it to the UI.
 
-- STARTERS: five test-set v1 questions that passed every check in the full run, one per type
-  (lookup, no_diacritics, temporal, partial, out_of_scope); a test holds them to that.
+- STARTERS: development-set questions that passed every check on the first pass in the agent's
+  full run (STARTERS_REPORT); a test holds them to that.
+- The pipeline setting: the agent (the default since Task 10) or the one-pass classic pipeline;
+  the steps show the agent's route, the passages it added and its tool calls.
 - welcome_text(): what the assistant covers (the documents, their status and dates, read from
   data/metadata.yaml), how to use it, and that answers are information, not legal advice.
 - render_stage(): the text of each progress step, from AnswerPipeline.answer's on_stage events.
@@ -10,12 +12,13 @@
   with the question's time and cost.
 - SpendGuard: no new question once the usage ledger passes DEMO_SPEND_CAP, or after 30 questions
   in a session.
-- PipelineLoader: loads the demo's pipeline in a background thread at startup.
+- PipelineLoader: loads the demo's pipelines (generation.answer.default_pipelines: the agent and
+  classic on one load of the index) in a background thread at startup.
 - Local-only helpers for app/ui.py: is_loopback(), local_origins(), strip_external_links(), and
   privacy_report() (what tracing the running process has switched on).
 
-Usage (the starter check: the five starters through the pipeline, a few cents):
-    uv run python -m app.demo             # the 5 starters (dry run); eval/reports/demo_{ts}.json
+Usage (the starter check: the starters through the agent, a few cents):
+    uv run python -m app.demo             # every starter (dry run); eval/reports/demo_{ts}.json
     uv run python -m app.demo --limit 2   # the first 2
 """
 
@@ -37,8 +40,9 @@ from typing import Any
 
 from generation.answer import (
     CHECKS_VERSION,
+    PIPELINES,
     AnswerResult,
-    default_pipeline,
+    default_pipelines,
     error_kind,
 )
 from generation.prompts import DOC_TYPES, vn_date
@@ -62,6 +66,28 @@ MODE_ITEMS = {
     "Mọi phiên bản, cả bản gốc trước sửa đổi": "all",
 }
 MODE_VALUES: dict[str, str | None] = {"auto": None, "current": "current", "all": "all"}
+# The pipeline setting (Task 10): label -> generation.answer pipeline; the agent is the default.
+PIPELINE_ITEMS = {
+    "Tác tử: định tuyến, công cụ tính toán, bổ sung đoạn (mặc định)": "agent",
+    "Một lượt: tìm rồi trả lời (cách cũ, để so sánh)": "classic",
+}
+
+
+def pipeline_choice(value: str | None) -> str:
+    """The pipeline a setting value names; anything else is the agent."""
+    return value if value in PIPELINES else "agent"
+
+
+ROUTE_TEXT = {
+    "documents": "tra cứu văn bản",
+    "calculation": "tính toán bằng công cụ",
+    "out_of_scope": "ngoài phạm vi các văn bản, nên từ chối mà không tìm văn bản",
+}
+TOOL_TEXT = {
+    "calc_installment": "trả góp",
+    "calc_savings_interest": "lãi tiền gửi",
+    "check_limit": "hạn mức ví điện tử",
+}
 MODE_TEXT = {
     "current": "quy định hiện hành",
     "all": "mọi phiên bản, gồm cả bản gốc trước sửa đổi",
@@ -70,6 +96,8 @@ MODE_TEXT = {
 STAGE_TITLES = {
     "query": "hiểu câu hỏi",
     "retrieve": "tìm điều khoản liên quan",
+    "correct": "bổ sung đoạn liên quan",
+    "tools": "tính bằng công cụ",
     "answer": "viết câu trả lời",
     "check": "kiểm tra trích dẫn và con số",
     "repair": "viết lại câu trả lời một lần",
@@ -77,7 +105,7 @@ STAGE_TITLES = {
 ANSWERABILITY_TEXT = {
     "full": "trả lời đầy đủ",
     "partial": "trả lời một phần",
-    "none": "các văn bản không quy định nội dung này",
+    "none": "không tìm thấy nội dung này trong các đoạn trích",
 }
 LOADING_TEXT = (
     "Đang tải chỉ mục và mô hình bge-m3, có thể mất khoảng một phút. Trợ lý sẽ chào bạn khi"
@@ -87,10 +115,15 @@ LOADING_TEXT = (
 
 @dataclass(frozen=True)
 class Starter:
+    """A starter button. show_source: the [n] the GIF recorder opens in the side panel after the
+    answer; show_step: the step whose output it opens (the agent's "tools" or "correct")."""
+
     id: str
     type: str
     label: str
     question: str
+    show_source: str | None = None
+    show_step: str | None = None
 
 
 STARTERS = (
@@ -99,6 +132,7 @@ STARTERS = (
         "lookup",
         "Hạn mức ví điện tử mỗi tháng",
         "Một tháng mình được chuyển tiền và thanh toán qua ví điện tử tối đa bao nhiêu?",
+        show_source="[1]",
     ),
     Starter(
         "q38",
@@ -265,9 +299,11 @@ def welcome_text(metadata: Sequence[dict[str, Any]], today: date | None = None) 
             *document_lines(metadata, today),
             "",
             "**Cách dùng:** hỏi bằng lời thường, có dấu hay không dấu đều được. Dưới mỗi câu trả"
-            " lời có danh sách nguồn; bấm vào [n] để đọc nguyên văn đoạn được dẫn. Trong phần cài"
-            " đặt, chọn phạm vi: tự động, quy định hiện hành, hoặc mọi phiên bản (để so sánh trước"
-            " và sau sửa đổi).",
+            " lời có danh sách nguồn; bấm vào [n] để đọc nguyên văn đoạn được dẫn. Trợ lý cũng"
+            " tính trả góp, lãi tiền gửi và hạn mức ví điện tử bằng công cụ, rồi nêu cách tính."
+            " Trong phần cài đặt, chọn phạm vi (tự động, quy định hiện hành, hoặc mọi phiên bản"
+            " để so sánh trước và sau sửa đổi) và cách trả lời: tác tử (mặc định) hoặc một lượt"
+            " (cách cũ, để so sánh).",
             "",
             "**Lưu ý:** câu trả lời chỉ là thông tin tham khảo từ văn bản pháp luật, không phải tư"
             " vấn pháp lý. Câu hỏi được gửi tới mô hình Claude để trả lời; ứng dụng không lưu câu"
@@ -297,6 +333,13 @@ def _query_text(data: dict[str, Any]) -> str:
         lines.append("Câu hỏi giữ nguyên.")
     chooser = "theo cài đặt" if data.get("mode_source") == "setting" else "trợ lý tự chọn"
     lines.append(f"Phạm vi: {MODE_TEXT.get(data.get('mode') or '', data.get('mode'))} ({chooser}).")
+    route = data.get("route")
+    if route:  # the agent
+        text = ROUTE_TEXT.get(route, route)
+        tool = data.get("tool")
+        if route == "calculation" and tool in TOOL_TEXT:
+            text += f": {TOOL_TEXT[tool]} (công cụ {tool})"
+        lines.append(f"Hướng xử lý: {text}.")
     return "\n\n".join(lines)
 
 
@@ -305,6 +348,8 @@ def _gate_text(gate: dict[str, Any]) -> str:
     if threshold is None or top1 is None:
         return ""
     score = f"Độ tương đồng cao nhất {vn_number(top1, 2)}, ngưỡng {vn_number(threshold, 3)}"
+    if gate.get("route_gated") is False:  # the agent's calculation route
+        return f"{score}: ngưỡng không áp dụng cho câu hỏi tính toán."
     if gate.get("would_refuse") and gate.get("applied", True):
         return f"{score}: câu hỏi nằm ngoài phạm vi các văn bản, nên không gọi mô hình trả lời."
     return f"{score}: trong phạm vi."
@@ -317,6 +362,51 @@ def _retrieve_text(data: dict[str, Any]) -> str:
     ]
     gate = _gate_text(data.get("gate") or {})
     return "\n".join(lines) + (f"\n\n{gate}" if gate else "")
+
+
+def _why_added(block: dict[str, Any]) -> str:
+    source = block.get("source")
+    if source == "appendix_link":
+        kind = block.get("type")
+        row = "hàng phụ lục cùng bảng" if kind == "row" else f"giao dịch loại {kind}"
+        return f"nối từ bảng phân loại giao dịch ({row})"
+    if source == "reference_link":
+        return f"điều khoản được dẫn: {block.get('reference')}"
+    return "tìm thêm theo phần còn thiếu"
+
+
+def _correct_text(data: dict[str, Any]) -> str:
+    labels = {c["n"]: c for c in data.get("chunks") or []}
+    lines = []
+    for block in data.get("added") or []:
+        chunk = labels.get(block["n"], {})
+        lines.append(
+            f"{block['n']}. {chunk.get('document', '')}, {chunk.get('provision', '')}"
+            f" ({_why_added(block)})"
+        )
+    followup = data.get("followup") or {}
+    if followup.get("ran"):
+        if followup.get("error"):
+            lines.append("Kiểm tra ngữ cảnh: lỗi khi gọi mô hình, bỏ qua bước tìm thêm.")
+        elif followup.get("complete"):
+            lines.append("Kiểm tra ngữ cảnh: các đoạn đã đủ để trả lời.")
+        else:
+            lines.append(
+                f"Kiểm tra ngữ cảnh: còn thiếu {followup.get('missing') or 'một phần câu hỏi'}."
+                f" Tìm thêm: *{followup.get('query') or ''}*"
+            )
+    return "\n".join(lines) if lines else "Không cần bổ sung đoạn nào."
+
+
+def _tools_text(data: dict[str, Any]) -> str:
+    calls = data.get("calls") or []
+    if not calls:
+        error = f" ({data['error']})" if data.get("error") else ""
+        return f"Mô hình không gọi công cụ nào{error}."
+    return "\n".join(
+        f"{i}. {c['name']}: {c.get('summary', '')} → {c.get('result', '')}"
+        for i, c in enumerate(calls, start=1)
+    )
 
 
 def _answer_text(data: dict[str, Any]) -> str:
@@ -357,6 +447,8 @@ def render_stage(stage: str, data: dict[str, Any]) -> str:
     render = {
         "query": _query_text,
         "retrieve": _retrieve_text,
+        "correct": _correct_text,
+        "tools": _tools_text,
         "answer": _answer_text,
         "check": _check_text,
         "repair": _repair_text,
@@ -401,9 +493,15 @@ def status_message(result: AnswerResult) -> str:
             f" {vn_number(gate.get('top1_cosine') or 0.0, 2)}, dưới ngưỡng"
             f" {vn_number(gate.get('threshold') or 0.0, 3)}), nên trợ lý không gọi mô hình trả lời."
         )
+    if status == "refused_by_route":
+        return (
+            "⛔ Từ chối: câu hỏi nằm ngoài phạm vi các văn bản đang có, nên trợ lý không tìm văn"
+            " bản và không gọi mô hình trả lời."
+        )
     if status == "refused_by_model":
         return (
-            "⛔ Từ chối: các văn bản đang có không quy định nội dung này, nên trợ lý không trả lời."
+            "⛔ Từ chối: không tìm thấy nội dung này trong các đoạn trích tìm được, nên trợ lý"
+            " không trả lời."
         )
     return (
         f"❗ Lỗi: trợ lý chưa trả lời được ({error_kind(result.error) or 'lỗi hệ thống'})."
@@ -469,11 +567,15 @@ def final_message(
     if result.sources:
         lines = ["**Nguồn** (bấm [n] để đọc nguyên văn đoạn được dẫn):"]
         for s in result.sources:
+            if s.n == 0:  # a tool call (the agent): no chunk, no [n]
+                lines.append(f"- {s.document}: {s.provision}")
+                continue
             link = f" · [văn bản gốc]({s.url})" if s.url else ""
             lines.append(f"- [{s.n}] {s.document}, {s.provision} · {s.status}{link}")
             elements.append((f"[{s.n}]", element_text(result, s.n)))
         parts.append("\n".join(lines))
-        elements.append((SOURCES_PANEL_TITLE, SOURCES_PANEL_NOTE))
+        if elements:
+            elements.append((SOURCES_PANEL_TITLE, SOURCES_PANEL_NOTE))
     parts.append(status_message(result))
     parts.append(footer(result, asked, limit))
     return FinalMessage("\n\n".join(parts), elements)
@@ -521,7 +623,7 @@ class PipelineLoader:
 
     def __init__(
         self,
-        load: Callable[[], Any] = default_pipeline,
+        load: Callable[[], Any] = default_pipelines,
         on_done: Callable[[PipelineLoader], None] | None = None,
     ) -> None:
         self._load = load
@@ -635,8 +737,17 @@ def _event_summary(stage: str, state: str, data: dict[str, Any]) -> dict[str, An
     if state == "start":
         return {}
     if stage == "query":
-        keys = ("changed", "mode", "mode_source", "source")
+        keys = ("changed", "mode", "mode_source", "source", "route", "tool")
         return {k: data.get(k) for k in keys} | {"query": data.get("query")}
+    if stage == "correct":
+        followup = data.get("followup") or {}
+        return {
+            "added": [f"{b.get('chunk_id')} ({b.get('source')})" for b in data.get("added") or []],
+            "followup_ran": followup.get("ran"),
+            "complete": followup.get("complete"),
+        }
+    if stage == "tools":
+        return {"calls": [c.get("name") for c in data.get("calls") or []]}
     if stage == "retrieve":
         gate = data.get("gate") or {}
         return {
@@ -712,15 +823,15 @@ def main(argv: list[str] | None = None) -> int:
 
     from generation.answer import load_pipeline
     from generation.llm import LLM_PACKAGES, model_info
-    from generation.prompts import ANSWER_PROMPT_VERSION, QUERY_PROMPT_VERSION
     from generation.settings import get_settings
     from retrieval.runtime import PACKAGES, device_report, package_versions
 
     starters = list(STARTERS[: args.limit] if args.limit is not None else STARTERS)
     started = now_vn()
     t0 = time.perf_counter()
-    # the demo's settings (read-only query cache, no reranker, the gate on), its own ledger tag
-    pipeline = load_pipeline(run="demo_check", read_only_cache=True)
+    # the demo's default (the agent, read-only query cache, no reranker, the gate on), its own
+    # ledger tag
+    pipeline = load_pipeline(pipeline="agent", run="demo_check", read_only_cache=True)
     load_seconds = round(time.perf_counter() - t0, 1)
     after_load = memory_mb()
     print(f"pipeline loaded in {load_seconds} s; memory {after_load}")
@@ -735,11 +846,12 @@ def main(argv: list[str] | None = None) -> int:
         "selection": f"{len(starters)} of {len(STARTERS)} starters",
         "config": {
             "settings": settings.describe(),
-            "models": {
-                "query": model_info("query", settings),
-                "answer": model_info("answer", settings),
+            "models": {role: model_info(role, settings) for role in ("query", "answer", "grade")},
+            "prompt_versions": {
+                "understand": pipeline.settings().get("understand_prompt"),
+                "answer": pipeline.answer_prompt,
+                "grade": pipeline.settings().get("grade_prompt"),
             },
-            "prompt_versions": {"query": QUERY_PROMPT_VERSION, "answer": ANSWER_PROMPT_VERSION},
             "checks_version": CHECKS_VERSION,
             "pipeline": pipeline.settings(),
         },

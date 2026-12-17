@@ -117,8 +117,9 @@ def test_the_demo_pipeline_never_stores_question_text(tmp_path):
 
     from generation import answer
 
-    # the demo's pipeline asks for a read-only cache
-    assert "read_only_cache=True" in inspect.getsource(answer.default_pipeline)
+    # the demo's pipelines ask for a read-only cache, and classic shares the agent's
+    assert "read_only_cache=True" in inspect.getsource(answer.load_pipelines)
+    assert "query_cache=agent.query_cache" in inspect.getsource(answer.classic_beside)
 
 
 # --- the agent's understand step (q3, Task 9) --------------------------------------------------

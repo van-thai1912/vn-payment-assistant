@@ -1,12 +1,15 @@
 """The Chainlit demo: `uv run chainlit run app/ui.py`, then http://localhost:8000.
 
-The answer pipeline (index, bge-m3, settings; no reranker) loads once at startup in a background
-thread, and the page shows a loading message until it is ready. Each question runs in a worker
-thread through generation.answer.answer_question; its progress events become four Chainlit steps
-(understanding the question, finding provisions, writing the answer, checking citations and
-numbers, with the repair nested when one runs), then the final message: the answer with its [n]
-markers, the source list built by code, the full text of each cited chunk behind its [n], a
-status line and a footer with the time and cost. The texts come from app/demo.py.
+The answer pipelines (the agent and classic on one load of the index and bge-m3; no reranker)
+load once at startup in a background thread, and the page shows a loading message until they are
+ready. Each question runs in a worker
+thread through generation.answer.answer_question, with the agent (the default since Task 10) or,
+by the "Cách trả lời" setting, the one-pass classic pipeline. Its progress events become Chainlit
+steps: understanding the question (with the agent's route), finding provisions, the passages the
+agent added and the tool calls it made, writing the answer, checking citations and numbers (the
+repair nested when one runs); then the final message: the answer with its [n] markers, the source
+list built by code, the full text of each cited chunk behind its [n], a status line and a footer
+with the time and cost. The texts come from app/demo.py.
 
 Local only, and nothing stored:
 - it listens on 127.0.0.1 only and refuses to start on another host; its websocket accepts only
@@ -33,8 +36,12 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT) not in sys.path:  # chainlit puts app/ on sys.path, not the repo root
-    sys.path.insert(0, str(ROOT))
+if str(ROOT) not in sys.path:
+    # Chainlit puts app/ at sys.path[0] while it runs this file, then pops sys.path[0]. The repo
+    # root goes in behind app/, so the pop takes app/ and the root stays on the path for the
+    # imports made later: the background loader imports the agent and its tools package.
+    _behind_app = bool(sys.path) and Path(sys.path[0]).resolve() == ROOT / "app"
+    sys.path.insert(1 if _behind_app else 0, str(ROOT))
 
 os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
 
@@ -50,6 +57,7 @@ from app.demo import (
     LOADING_TEXT,
     MODE_ITEMS,
     MODE_VALUES,
+    PIPELINE_ITEMS,
     STAGE_TITLES,
     STARTERS,
     STARTERS_BY_ID,
@@ -59,6 +67,7 @@ from app.demo import (
     is_loopback,
     loader_error_text,
     local_origins,
+    pipeline_choice,
     privacy_report,
     render_stage,
     strip_external_links,
@@ -165,6 +174,7 @@ class StepView:
 async def start() -> None:
     cl.user_session.set("asked", 0)
     cl.user_session.set("mode", "auto")
+    cl.user_session.set("pipeline", "agent")
     await cl.ChatSettings(
         [
             Select(
@@ -174,7 +184,15 @@ async def start() -> None:
                 initial_value="auto",
                 description="Tự động: trợ lý chọn theo câu hỏi. Mọi phiên bản: để so sánh quy"
                 " định trước và sau sửa đổi.",
-            )
+            ),
+            Select(
+                id="pipeline",
+                label="Cách trả lời",
+                items=PIPELINE_ITEMS,
+                initial_value="agent",
+                description="Tác tử: hiểu câu hỏi, tìm và bổ sung điều khoản, tính bằng công cụ"
+                " khi cần. Một lượt: tìm 8 đoạn rồi trả lời, như phiên bản đầu.",
+            ),
         ]
     ).send()
     message = None
@@ -185,7 +203,7 @@ async def start() -> None:
     if LOADER.error:
         content, actions = loader_error_text(LOADER.error), []
     else:
-        content = welcome_text(LOADER.pipeline.metadata)
+        content = welcome_text(LOADER.pipeline["agent"].metadata)
         actions = [
             cl.Action(name="starter", payload={"id": s.id}, label=s.label, tooltip=s.question)
             for s in STARTERS
@@ -200,6 +218,7 @@ async def start() -> None:
 @cl.on_settings_update
 async def settings_update(settings: dict[str, Any]) -> None:
     cl.user_session.set("mode", settings.get("mode") or "auto")
+    cl.user_session.set("pipeline", pipeline_choice(settings.get("pipeline")))
 
 
 @cl.on_message
@@ -248,6 +267,7 @@ async def ask(question: str) -> None:
         await cl.Message(content=loader_error_text(LOADER.error)).send()
         return
     mode = MODE_VALUES.get(str(cl.user_session.get("mode") or "auto"))
+    pipeline = pipeline_choice(cl.user_session.get("pipeline"))
 
     loop = asyncio.get_running_loop()
     events: asyncio.Queue = asyncio.Queue()
@@ -256,7 +276,10 @@ async def ask(question: str) -> None:
         loop.call_soon_threadsafe(events.put_nowait, (stage, state, data))
 
     job = loop.run_in_executor(
-        None, functools.partial(answer_question, question, mode=mode, on_stage=on_stage)
+        None,
+        functools.partial(
+            answer_question, question, mode=mode, pipeline=pipeline, on_stage=on_stage
+        ),
     )
     view = StepView()
     try:
@@ -291,8 +314,9 @@ async def ask(question: str) -> None:
     cl.user_session.set("side_elements", elements)
     memory = memory_mb()
     log.info(
-        "question %d: %s, %.1f s, $%.4f, %d calls; memory %s MB, peak %s MB",
+        "question %d (%s): %s, %.1f s, $%.4f, %d calls; memory %s MB, peak %s MB",
         asked + 1,
+        pipeline,
         result.status,
         result.timings_ms.get("total", 0.0) / 1000.0,
         result.usage.get("cost_usd", 0.0),

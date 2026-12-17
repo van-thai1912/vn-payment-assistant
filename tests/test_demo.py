@@ -11,6 +11,7 @@ from conftest import METADATA, VBHN
 from app.demo import (
     MODE_ITEMS,
     MODE_VALUES,
+    PIPELINE_ITEMS,
     QUESTIONS_PER_SESSION,
     SOURCES_PANEL_TITLE,
     STAGE_TITLES,
@@ -23,6 +24,7 @@ from app.demo import (
     is_loopback,
     loader_error_text,
     local_origins,
+    pipeline_choice,
     privacy_report,
     render_stage,
     run_starters,
@@ -32,6 +34,7 @@ from app.demo import (
 )
 from eval.answer_eval import REPORTS_DIR, expected_answerability, norm_question
 from eval.retrieval import load_questions
+from generation.agent import AGENT_STAGES
 from generation.answer import STAGES, AnswerOutput, AnswerPipeline, AnswerResult, Citation, Source
 from generation.fakes import FakeJSONChatModel
 from generation.query import QueryOutput
@@ -53,7 +56,14 @@ def test_the_demo_logic_does_not_import_chainlit():
 def test_the_mode_setting_has_auto_current_and_all():
     assert list(MODE_ITEMS.values()) == ["auto", "current", "all"]
     assert MODE_VALUES == {"auto": None, "current": "current", "all": "all"}
-    assert set(STAGE_TITLES) == set(STAGES)
+    assert set(STAGE_TITLES) == set(AGENT_STAGES) and set(STAGES) <= set(AGENT_STAGES)
+
+
+def test_the_pipeline_setting_defaults_to_the_agent():
+    assert list(PIPELINE_ITEMS.values()) == ["agent", "classic"]
+    assert "mặc định" in next(iter(PIPELINE_ITEMS))
+    assert pipeline_choice("classic") == "classic" and pipeline_choice("agent") == "agent"
+    assert pipeline_choice(None) == pipeline_choice("other") == "agent"
 
 
 # --- starters ---------------------------------------------------------------------------------
@@ -94,6 +104,8 @@ def test_the_welcome_text_lists_the_corpus_from_metadata():
                    "91/2025/QH15"):  # fmt: skip
         assert doc_id in text
     assert "không phải tư vấn pháp lý" in text
+    assert "tính trả góp, lãi tiền gửi và hạn mức ví điện tử bằng công cụ" in text
+    assert "tác tử (mặc định) hoặc một lượt" in text
     vbhn = next(line for line in lines if "văn bản hợp nhất" in line and "40/2024" in line)
     assert "22/2026/TT-NHNN" in vbhn and "19/05/2026" in vbhn
     security = next(line for line in lines if "50/2024/TT-NHNN" in line)
@@ -167,7 +179,12 @@ def result(status, *, answer="Tối đa 100 triệu đồng mỗi tháng [1].", 
         ("repaired", "✓ Đã kiểm tra tự động, sau một lần viết lại:"),
         ("failed_checks", "⚠ Chưa kiểm chứng được"),
         ("refused_by_gate", "⛔ Từ chối: câu hỏi nằm ngoài phạm vi"),
-        ("refused_by_model", "⛔ Từ chối: các văn bản đang có không quy định"),
+        (
+            "refused_by_route",
+            "⛔ Từ chối: câu hỏi nằm ngoài phạm vi các văn bản đang có, nên"
+            " trợ lý không tìm văn bản",
+        ),
+        ("refused_by_model", "⛔ Từ chối: không tìm thấy nội dung này trong các đoạn trích"),
         ("error", "❗ Lỗi: trợ lý chưa trả lời được (APIStatusError)"),
     ],
 )
@@ -209,6 +226,21 @@ def test_the_final_message_has_the_answer_sources_status_and_footer():
     assert panel == SOURCES_PANEL_TITLE and panel not in final.content and note
 
 
+def test_tool_calls_are_listed_without_a_marker_or_a_panel_element():
+    tool = Source(n=0, chunk_id="tool:calc_installment", document="Công cụ tính toán",
+                  provision="calc_installment, 15.000.000 đồng, 20%/năm, 6 tháng, trả góp đều",
+                  status="", effective_from=None, url=None)  # fmt: skip
+    only_tool = result("answered", answer="Mỗi tháng trả 2.647.842 đồng.", sources=False)
+    only_tool.sources = [tool]
+    final = final_message(only_tool, asked=1)
+    assert "- Công cụ tính toán: calc_installment, 15.000.000 đồng" in final.content
+    assert "[0]" not in final.content and final.elements == []
+    both = result("answered")
+    both.sources = [*both.sources, tool]
+    names = [name for name, _ in final_message(both, asked=1).elements]
+    assert names == ["[1]", SOURCES_PANEL_TITLE]
+
+
 def test_a_refusal_has_no_source_list():
     final = final_message(result("refused_by_gate", answer="Xin lỗi…", sources=False), asked=1)
     assert "**Nguồn**" not in final.content and final.elements == []
@@ -240,6 +272,60 @@ def test_the_retrieval_step_lists_chunks_and_the_gate():
     assert "0,77" in text and "trong phạm vi" in text
     outside = {**inside, "top1_cosine": 0.529, "would_refuse": True}
     assert "không gọi mô hình" in render_stage("retrieve", {"chunks": [chunk], "gate": outside})
+
+
+def test_the_agents_route_added_passages_and_tool_calls_show_as_steps():
+    query = {"query": "q", "changed": False, "mode": "current", "mode_source": "query_step",
+             "source": "llm", "route": "calculation", "tool": "calc_installment"}  # fmt: skip
+    assert "Hướng xử lý: tính toán bằng công cụ: trả góp (công cụ calc_installment)." in (
+        render_stage("query", query)
+    )
+    refused = render_stage("query", {**query, "route": "out_of_scope", "tool": None})
+    assert "Hướng xử lý: ngoài phạm vi các văn bản, nên từ chối" in refused
+    assert "Hướng xử lý" not in render_stage("query", {**query, "route": None})  # classic
+    chunks = [
+        {"n": 9, "document": "Thông tư 50/2024/TT-NHNN (văn bản hợp nhất)",
+         "provision": "Phụ lục 02, giao dịch loại B"},
+        {"n": 10, "document": "Thông tư 50/2024/TT-NHNN (văn bản hợp nhất)",
+         "provision": "Điều 11, khoản 7"},
+        {"n": 11, "document": "Thông tư 50/2024/TT-NHNN (văn bản hợp nhất)",
+         "provision": "Phụ lục 01, nhóm II.2"},
+    ]  # fmt: skip
+    added = [
+        {"n": 9, "chunk_id": "x#pl02-loai-b", "source": "appendix_link", "from": "x#pl01-nhom-i-3",
+         "type": "B"},
+        {"n": 10, "chunk_id": "x#d11-k7", "source": "reference_link", "from": "x#d10-k1",
+         "reference": "khoản 7 Điều 11"},
+        {"n": 11, "chunk_id": "x#pl01-nhom-ii-2", "source": "followup", "rank": 1},
+    ]  # fmt: skip
+    followup = {"ran": True, "complete": False, "missing": "nhóm II.2",
+                "query": "chuyển tiền khách hàng tổ chức"}  # fmt: skip
+    text = render_stage("correct", {"added": added, "chunks": chunks, "followup": followup})
+    lines = text.split("\n")
+    assert lines[0] == ("9. Thông tư 50/2024/TT-NHNN (văn bản hợp nhất), Phụ lục 02, giao dịch"
+                        " loại B (nối từ bảng phân loại giao dịch (giao dịch loại B))")  # fmt: skip
+    assert lines[1].endswith("(điều khoản được dẫn: khoản 7 Điều 11)")
+    assert lines[2].endswith("(tìm thêm theo phần còn thiếu)")
+    assert lines[3] == ("Kiểm tra ngữ cảnh: còn thiếu nhóm II.2. Tìm thêm: *chuyển tiền khách"
+                        " hàng tổ chức*")  # fmt: skip
+    complete = render_stage("correct", {"added": [], "followup": {"ran": True, "complete": True}})
+    assert complete == "Kiểm tra ngữ cảnh: các đoạn đã đủ để trả lời."
+    assert render_stage("correct", {"added": [], "followup": {"ran": False}}) == (
+        "Không cần bổ sung đoạn nào."
+    )
+    calls = [{"name": "calc_installment", "ok": True,
+              "summary": "15.000.000 đồng, 20%/năm, 6 tháng, trả góp đều",
+              "result": "kỳ đầu trả 2.647.842 đồng"}]  # fmt: skip
+    assert render_stage("tools", {"calls": calls}) == (
+        "1. calc_installment: 15.000.000 đồng, 20%/năm, 6 tháng, trả góp đều → kỳ đầu trả"
+        " 2.647.842 đồng"
+    )
+    assert render_stage("tools", {"calls": []}) == "Mô hình không gọi công cụ nào."
+    gate = {"top1_cosine": 0.61, "threshold": 0.503, "would_refuse": False, "applied": False,
+            "route_gated": False}  # fmt: skip
+    assert "ngưỡng không áp dụng cho câu hỏi tính toán" in render_stage(
+        "retrieve", {"chunks": [], "gate": gate}
+    )
 
 
 def test_the_answer_check_and_repair_steps():

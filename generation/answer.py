@@ -1,6 +1,7 @@
 """Answer step: retrieval, the gate, the answer call, the checks and at most one repair call.
 
-answer_question(question, mode=None) -> AnswerResult is the function the demo calls. Steps:
+answer_question(question, mode=None, pipeline="agent") -> AnswerResult is the function the demo
+calls (the agent since Task 10; "classic" is the one-pass pipeline below). Its steps:
 1. the query step (generation.query): diacritics, abbreviations and the mode (a given mode wins);
 2. hybrid_noaccent retrieval of the top 8 chunks in that mode, on the restored query. The reranker
    runs only with rerank=True (top 10 at max_length 512; slow on a laptop CPU);
@@ -25,8 +26,8 @@ query step's end event carries text from the question: the restored query, for d
 
 The agent (Task 9, generation.agent, --pipeline agent) reuses these steps in a LangGraph graph: an
 understand step that also routes, tools, a corrective round and the gate on the documents route
-only. Since the Task 9 decision it is the default of this CLI and of the eval scripts; the demo
-keeps the classic pipeline (above) until Task 10.
+only. Since the Task 9 decision it is the default of this CLI and of the eval scripts, and since
+Task 10 of the demo (load_pipelines builds both pipelines on one load of the index).
 
 Usage:
     uv run python -m generation.answer "câu hỏi" [--pipeline classic|agent] [--mode current|all]
@@ -82,8 +83,8 @@ from retrieval.runtime import now_vn
 CHECKS_VERSION = "c3"
 PIPELINES = ("classic", "agent")
 # The agent since the Task 9 decision: every criterion of the rule fixed before the full runs held
-# on the development set (eval/reports/decision_20261217-121833.json). default_pipeline(), the
-# demo's, stays classic until Task 10.
+# on the development set (eval/reports/decision_20261217-121833.json). The demo has used it since
+# Task 10 (load_pipelines), with a switch back to classic.
 DEFAULT_PIPELINE = "agent"
 TOP_K = 8
 RERANK_TOP = 10
@@ -423,6 +424,32 @@ def tool_summary(name: str, args: dict[str, Any], result: dict[str, Any]) -> str
     if not result.get("ok"):
         text += f" (lỗi: {result.get('message')})"
     return text
+
+
+def tool_headline(name: str, result: dict[str, Any]) -> str:
+    """A tool result's main figures in one line, for display: 'kỳ đầu trả 2.647.842 đồng, ...'."""
+    from generation.prompts import vn_amount
+
+    if not result.get("ok"):
+        return f"lỗi: {result.get('message')}"
+    if name == "calc_installment":
+        return (
+            f"kỳ đầu trả {vn_amount(result['first_payment'])}, kỳ cuối trả"
+            f" {vn_amount(result['last_payment'])}, tổng tiền lãi"
+            f" {vn_amount(result['total_interest'])}"
+        )
+    if name == "calc_savings_interest":
+        return (
+            f"tiền lãi {vn_amount(result['interest'])}, nhận khi đáo hạn"
+            f" {vn_amount(result['total_at_maturity'])}"
+        )
+    if name == "check_limit":
+        verdict = "không vượt" if result.get("fits") else "vượt"
+        return (
+            f"{verdict} hạn mức {vn_amount(result['limit'])} một tháng; còn lại"
+            f" {vn_amount(result['remaining'])}"
+        )
+    return json.dumps(result, ensure_ascii=False)[:200]
 
 
 def tool_sources(calls: Sequence[dict[str, Any]]) -> list[Source]:
@@ -873,24 +900,54 @@ def load_pipeline(
     return built
 
 
-_DEFAULT: AnswerPipeline | None = None
+def classic_beside(agent: AnswerPipeline) -> AnswerPipeline:
+    """The classic pipeline on the agent's loaded resources (index, bge-m3, query cache, usage
+    recorder, limiter): prompt a3 and its own gate (GATE_THRESHOLD), with no second load."""
+    classic = AnswerPipeline(
+        agent.index,
+        agent.embedder,
+        metadata=agent.metadata,
+        query_cache=agent.query_cache,
+        gate_threshold=GATE_THRESHOLD,
+        top_k=agent.top_k,
+        recorder=agent.recorder,
+        limiter=agent.limiter,
+        today=agent.today,
+        answer_prompt=ANSWER_PROMPT_VERSION,
+    )
+    classic.load_seconds = agent.load_seconds
+    return classic
+
+
+def load_pipelines(run: str = "demo", device: str = "auto") -> dict[str, AnswerPipeline]:
+    """The demo's two pipelines on one load of the index and bge-m3: "agent" (its default
+    version, gate on) and "classic", reranker off, and a read-only query cache, so no question
+    text is written to disk."""
+    agent = load_pipeline(device, pipeline="agent", run=run, read_only_cache=True)
+    return {"agent": agent, "classic": classic_beside(agent)}
+
+
+_DEFAULT: dict[str, AnswerPipeline] | None = None
 _DEFAULT_LOCK = threading.Lock()
 
 
-def default_pipeline() -> AnswerPipeline:
-    """The demo's pipeline, loaded once: the classic pipeline (the demo moves to the agent in
-    Task 10), reranker off, the gate on, and a read-only query cache, so no question text is
-    written to disk."""
+def default_pipelines() -> dict[str, AnswerPipeline]:
+    """The demo's pipelines (load_pipelines), loaded once."""
     global _DEFAULT
     with _DEFAULT_LOCK:
         if _DEFAULT is None:
-            _DEFAULT = load_pipeline(pipeline="classic", run="demo", read_only_cache=True)
+            _DEFAULT = load_pipelines()
         return _DEFAULT
 
 
-def answer_question(question: str, mode: str | None = None, **kwargs: Any) -> AnswerResult:
-    """Answer one question with the default pipeline (loaded on first use)."""
-    return default_pipeline().answer(question, mode=mode, **kwargs)
+def answer_question(
+    question: str, mode: str | None = None, pipeline: str = "agent", **kwargs: Any
+) -> AnswerResult:
+    """Answer one question with one of the demo's pipelines (loaded on first use): the agent by
+    default, or "classic"."""
+    if pipeline not in PIPELINES:
+        raise ValueError(f"pipeline must be one of {PIPELINES}, not {pipeline!r}")
+    return default_pipelines()[pipeline].answer(question, mode=mode, **kwargs)
 
 
 # --- CLI --------------------------------------------------------------------------------------

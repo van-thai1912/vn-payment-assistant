@@ -58,6 +58,7 @@ from generation.answer import (
     _ms,
     context_entry,
     stage_chunks,
+    tool_headline,
     tool_summary,
 )
 from generation.llm import make_chat_model, structured_call, tool_turn
@@ -92,6 +93,8 @@ AGENT_GATE_THRESHOLD: float | None = 0.503
 # (eval/reports/decision_20261217-121833.json). --no-followup turns it off.
 FOLLOWUP_DEFAULT = True
 MAX_TOOL_CALLS = 3
+# The on_stage stages of the agent, in order (the classic pipeline's are generation.answer.STAGES).
+AGENT_STAGES = ("query", "retrieve", "correct", "tools", "answer", "check", "repair")
 
 
 @dataclass(frozen=True)
@@ -466,6 +469,7 @@ class AgentPipeline(AnswerPipeline):
                         "name": c["name"],
                         "ok": c["result"].get("ok"),
                         "summary": tool_summary(c["name"], c["args"], c["result"]),
+                        "result": tool_headline(c["name"], c["result"]),
                     }
                     for c in calls
                 ],

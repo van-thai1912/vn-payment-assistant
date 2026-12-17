@@ -1,7 +1,7 @@
-"""Record docs/demo.gif: the Chainlit demo answering the five starters, driven with Playwright.
+"""Record docs/demo.gif: the Chainlit demo answering its starters, driven with Playwright.
 
 Usage:
-    uv run python scripts/record_demo.py                  # all 5 starters -> docs/demo.gif
+    uv run python scripts/record_demo.py                  # every starter -> docs/demo.gif
     uv run python scripts/record_demo.py --limit 1        # the first starter only (a trial)
     uv run python scripts/record_demo.py --frames-dir D   # keep the raw frames in D
 
@@ -9,20 +9,22 @@ Usage:
   `python -m chainlit run app/ui.py --headless` and stops it at the end.
 - The browser: the Microsoft Edge installed on Windows (Playwright channel "msedge"), headless, at
   1000x700 in the light theme, so no browser is downloaded.
-- The run: wait for the welcome message and the starter buttons, then click the starters in order
-  (seed-01, q38, q33, q41, q49) and wait for each final message (its footer "câu k/30"). After
-  seed-01 the [1] source opens in the side panel.
+- The run: wait for the welcome message and the starter buttons, then click the starters in their
+  order (app.demo.STARTERS) and wait for each final message (its footer "câu k/30"). After an
+  answer, the starter's show_source opens in the side panel ([1] after seed-01) and its show_step
+  is expanded (the tool calls after the installment starter, the added passages after the
+  appendix starter).
 - The frames: a screenshot every --interval seconds while the page changes. A frame that differs
   little from the last kept one is dropped, and the time between kept frames is capped, so the
   waits are cut; each finished answer is held about --hold seconds.
 - The GIF: Pillow, one adaptive palette for every frame (no dithering, so the Vietnamese text stays
-  sharp), optimized. Over --max-mb it retries with half the in-between frames, then without q33
-  and q41.
+  sharp), optimized. Over --max-mb it retries with half the in-between frames, then without
+  DROPPABLE (q33).
 - Raw frames (PNG), frames.json, the page text and the server log go to --frames-dir (by default a
   new temp folder outside the repo). A report goes to eval/reports/demo_gif_{ts}.json.
 
-Cost: the four answered starters call the API through the demo (a few cents; the query step is
-cached); q49 is refused by the gate without a call. The cost is read from the usage ledger.
+Cost: the answered starters call the API through the demo (a few cents; the understand step is
+cached); the out-of-scope starter is refused. The cost is read from the usage ledger.
 Pillow comes with llama-index-core.
 """
 
@@ -53,8 +55,7 @@ HOST = "127.0.0.1"
 PORT = 8000
 URL = f"http://localhost:{PORT}"
 VIEWPORT = {"width": 1000, "height": 700}
-ORDER = ("seed-01", "q38", "q33", "q41", "q49")
-DROPPABLE = ("q33", "q41")  # left out first when the GIF is over budget
+DROPPABLE = ("q33",)  # left out first when the GIF is over budget
 OUT_PATH = ROOT / "docs" / "demo.gif"
 REPORTS_DIR = ROOT / "eval" / "reports"
 SERVER_START_S = 300  # bge-m3 can take two minutes to load on a busy laptop
@@ -172,11 +173,11 @@ def encode_gif(frames: Sequence[Frame], colors: int = 128) -> bytes:
 
 def fit_gif(frames: Sequence[Frame], max_bytes: int, colors: int = 128) -> tuple[str, bytes, list]:
     """The first encoding within max_bytes: all frames, half the in-between frames, then without
-    q33 and q41 (and half the in-between frames)."""
+    DROPPABLE (and half the in-between frames)."""
     attempts = [
         ("all frames", list(frames)),
         ("half the in-between frames", thin(frames)),
-        ("without q33 and q41", thin(without(frames, DROPPABLE))),
+        (f"without {' and '.join(DROPPABLE)}", thin(without(frames, DROPPABLE))),
     ]
     sizes = []
     for label, chosen in attempts:
@@ -291,10 +292,22 @@ def open_source(page: Any, rec: Recorder, segment: str, name: str, hold: float) 
     rec.snap(segment)
 
 
+def open_step(page: Any, rec: Recorder, segment: str, title: str, hold: float) -> None:
+    """Expand a finished step of the last answer ("Đã <title>"), hold its output, collapse it."""
+    step = page.get_by_text(f"Đã {title}", exact=True).last
+    scroll_to(step, "start")
+    step.click()
+    time.sleep(0.6)
+    rec.hold(segment, hold)
+    step.click()
+    time.sleep(0.4)
+    rec.snap(segment)
+
+
 def record(starters: Sequence[Any], frames_dir: Path, interval: float, hold: float) -> FrameLog:
     from playwright.sync_api import sync_playwright
 
-    from app.demo import QUESTIONS_PER_SESSION
+    from app.demo import QUESTIONS_PER_SESSION, STAGE_TITLES
 
     log = FrameLog()
     with sync_playwright() as p:
@@ -315,8 +328,10 @@ def record(starters: Sequence[Any], frames_dir: Path, interval: float, hold: flo
         rec.hold("welcome", hold * 0.5)
         for k, starter in enumerate(starters, start=1):
             ask(page, rec, starter, k, QUESTIONS_PER_SESSION, hold)
-            if starter.id == "seed-01":
-                open_source(page, rec, starter.id, "[1]", hold)
+            if starter.show_step:
+                open_step(page, rec, starter.id, STAGE_TITLES[starter.show_step], hold)
+            if starter.show_source:
+                open_source(page, rec, starter.id, starter.show_source, hold)
         (frames_dir / "page_text.txt").write_text(page.inner_text("body"), encoding="utf-8")
         browser.close()
     log.finish(time.monotonic())
@@ -351,10 +366,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--colors", type=int, default=128)
     args = parser.parse_args(argv)
 
-    from app.demo import STARTERS_BY_ID
+    from app.demo import STARTERS
     from retrieval.runtime import git_info, now_vn, stamp
 
-    starters = [STARTERS_BY_ID[sid] for sid in ORDER[: args.limit]]
+    starters = list(STARTERS[: args.limit])
     frames_dir = args.frames_dir or Path(tempfile.mkdtemp(prefix="demo_frames_"))
     frames_dir.mkdir(parents=True, exist_ok=True)
     started = now_vn()
